@@ -108,6 +108,13 @@ export function buildJoinUrl(
 export async function fetchPublicConfig(): Promise<{
   publicAppUrl: string | null;
 }> {
+  if (
+    typeof window !== 'undefined' &&
+    window.location.hostname.endsWith('.github.io') &&
+    !getBackendBaseUrl()
+  ) {
+    return { publicAppUrl: null };
+  }
   try {
     const response = await fetch(apiUrl('/api/public-config'));
     if (!response.ok) return { publicAppUrl: null };
