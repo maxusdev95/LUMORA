@@ -782,12 +782,12 @@ export function LightOutputPreview({
             onPointerDown={scheduleToggleAutoHide}
             onPointerMove={scheduleToggleAutoHide}
             onClick={scheduleToggleAutoHide}
-            className="fixed inset-0 z-[9999] bg-black overflow-hidden select-none"
+            className="fixed inset-0 h-[100dvh] w-full z-[9999] bg-black overflow-hidden select-none"
             role="dialog"
             aria-modal="true"
             aria-label="Full-Screen Light Output"
           >
-            {/* Pure full-bleed edge-to-edge color / moving gradient: NO dim, NO vignette, NO text, NO frame */}
+            {/* Pure full-bleed edge-to-edge color / moving gradient */}
             <div
               className="absolute inset-0"
               style={{
@@ -801,7 +801,7 @@ export function LightOutputPreview({
               }}
             />
 
-            {/* Single faded small maximize/minimize icon toggle that auto-hides */}
+            {/* Single faded minimize icon toggle that auto-hides */}
             <button
               type="button"
               onClick={(e) => {
@@ -809,9 +809,10 @@ export function LightOutputPreview({
                 toggleFullscreen();
               }}
               aria-label="Exit full-screen light preview"
-              className={`fixed top-4 right-4 z-10 w-10 h-10 rounded-full bg-black/25 hover:bg-black/45 border border-white/15 text-white/65 hover:text-white flex items-center justify-center transition-opacity duration-300 ${
+              style={{ top: 'max(1rem, env(safe-area-inset-top, 1rem))' }}
+              className={`fixed right-4 z-10 w-10 h-10 rounded-full bg-black/30 hover:bg-black/50 border border-white/15 text-white/75 hover:text-white flex items-center justify-center transition-opacity duration-300 ${
                 toggleVisible
-                  ? 'opacity-70'
+                  ? 'opacity-75'
                   : 'opacity-0 pointer-events-none'
               }`}
             >
@@ -823,22 +824,17 @@ export function LightOutputPreview({
       : null;
 
   const heightClass = dockedBar
-    ? 'h-28'
+    ? 'h-20'
     : tall
-    ? 'h-64 xl:h-72'
+    ? 'h-56 sm:h-64 xl:h-72'
     : compact
-    ? 'h-32'
-    : 'h-52 sm:h-60';
+    ? 'h-24'
+    : 'h-48 sm:h-56';
 
   return (
     <>
       <div
-        className={`relative overflow-hidden rounded-2xl border border-white/15 bg-black transition-colors duration-150 ${heightClass}`}
-        style={
-          !blackout
-            ? { boxShadow: `0 0 28px -8px ${effectiveColor}60` }
-            : undefined
-        }
+        className={`relative overflow-hidden rounded-2xl border border-white/12 bg-black ${heightClass}`}
       >
         <div
           className="absolute inset-0"
@@ -861,8 +857,8 @@ export function LightOutputPreview({
               toggleFullscreen();
             }}
             aria-label="Maximize light preview"
-            className={`absolute z-30 min-h-[38px] min-w-[38px] rounded-xl bg-black/45 hover:bg-black/70 border border-white/20 text-white inline-flex items-center justify-center transition-colors ${
-              dockedBar ? 'top-2.5 right-2.5' : 'top-3.5 right-3.5'
+            className={`absolute z-30 min-h-[36px] min-w-[36px] rounded-xl bg-black/45 hover:bg-black/70 border border-white/20 text-white inline-flex items-center justify-center transition-colors ${
+              dockedBar ? 'top-2 right-2' : 'top-3 right-3'
             }`}
           >
             <Maximize2 className="w-4 h-4" />
@@ -878,12 +874,12 @@ export function LightOutputPreview({
                 onTogglePlay();
               }}
               aria-label={active ? 'Stop lighting' : 'Start lighting'}
-              className={`pointer-events-auto rounded-full flex items-center justify-center border transition-all active:scale-95 ${
-                dockedBar ? 'w-12 h-12' : 'w-16 h-16'
+              className={`pointer-events-auto rounded-full flex items-center justify-center border transition-transform active:scale-95 ${
+                dockedBar ? 'w-11 h-11' : 'w-14 h-14'
               } ${
                 active
-                  ? 'bg-black/40 hover:bg-black/65 border-white/30 text-white backdrop-blur-sm shadow-[0_0_20px_rgba(0,0,0,0.45)]'
-                  : 'bg-gradient-to-br from-cyan-400 to-emerald-400 hover:brightness-110 border-cyan-200 text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.55)]'
+                  ? 'bg-black/45 hover:bg-black/65 border-white/30 text-white backdrop-blur-sm'
+                  : 'bg-gradient-to-br from-cyan-400 to-emerald-400 hover:brightness-110 border-cyan-200 text-slate-950'
               }`}
             >
               {active ? (

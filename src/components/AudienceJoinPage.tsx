@@ -94,13 +94,13 @@ export function AudienceJoinPage({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#06060B] text-slate-100">
-      <header className="sticky top-0 z-30 h-14 border-b border-white/10 bg-[#06060B]/90 backdrop-blur-md">
+    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe">
+      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
         <div className="max-w-md mx-auto h-full px-4 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBackHome}
-            className="min-h-[44px] px-2 -ml-2 rounded-lg text-slate-300 hover:text-white inline-flex items-center gap-1.5 text-sm font-medium shrink-0"
+            className="min-h-[40px] px-2 -ml-2 rounded-lg text-slate-300 hover:text-white inline-flex items-center gap-1.5 text-sm font-medium shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
             <span>Home</span>

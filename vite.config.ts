@@ -13,25 +13,18 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: [
-          'lumora-icon.webp',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-        ],
         manifest: {
           id: './',
           name: 'LUMORA — Wireless Crowd-Lighting',
           short_name: 'LUMORA',
           description:
             'Wireless crowd-lighting console and smartphone light synchronization.',
-          theme_color: '#090A0E',
-          background_color: '#090A0E',
+          theme_color: '#06060B',
+          background_color: '#06060B',
           display: 'standalone',
           orientation: 'portrait',
-          start_url: '.',
-          scope: '.',
+          start_url: './',
+          scope: './',
           icons: [
             {
               src: 'pwa-192x192.png',
@@ -54,7 +47,13 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,webp,svg,woff,woff2}'],
+          cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
+          globPatterns: ['**/*.{js,css,html,png,webp,woff2}'],
+          globIgnores: ['assets/aistudio/**', 'src/assets/**', 'pwa-*.png'],
+          ignoreURLParametersMatching: [/.*/],
+          navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/ws/],
           runtimeCaching: [
             {

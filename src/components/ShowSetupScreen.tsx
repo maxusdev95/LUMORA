@@ -40,15 +40,15 @@ export function ShowSetupScreen({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#06060B] text-slate-100">
-      <header className="sticky top-0 z-30 h-14 border-b border-white/10 bg-[#06060B]/90 backdrop-blur-md">
-        <div className="max-w-md mx-auto h-full px-4 flex items-center justify-between gap-3">
+    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe">
+      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
+        <div className="max-w-lg mx-auto h-full px-4 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[44px] px-2 -ml-2 rounded-lg text-slate-300 hover:text-white inline-flex items-center gap-1.5 text-sm font-medium shrink-0"
+            className="min-h-[40px] px-2 -ml-2 rounded-lg text-slate-300 hover:text-white inline-flex items-center gap-1.5 text-sm font-medium shrink-0"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
           </button>
 
@@ -60,24 +60,24 @@ export function ShowSetupScreen({
             type="button"
             onClick={onOpenSettings}
             aria-label="Settings"
-            className="min-h-[42px] min-w-[42px] rounded-xl border border-white/15 bg-[#10121C] hover:bg-[#171A29] text-slate-300 inline-flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-xl border border-white/12 bg-[#10121C] hover:bg-[#171A29] text-slate-300 inline-flex items-center justify-center shrink-0"
           >
-            <Settings className="w-5 h-5 text-cyan-400" />
+            <Settings className="w-4 h-4 text-cyan-400" />
           </button>
         </div>
       </header>
 
-      <main className="flex-1 max-w-md w-full mx-auto px-4 py-6 flex flex-col justify-center">
+      <main className="flex-1 max-w-lg w-full mx-auto px-4 py-4 flex flex-col justify-center">
         <form
           onSubmit={handleSubmit}
-          className="rounded-3xl bg-[#0D0F19] border border-cyan-500/25 shadow-[0_0_40px_-16px_rgba(34,211,238,0.35)] p-5 sm:p-6 space-y-5"
+          className="rounded-2xl bg-[#0D0F18] border border-white/12 p-4 sm:p-6 space-y-4"
         >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-fuchsia-500/20 border border-cyan-400/35 flex items-center justify-center shrink-0">
-                <Radio className="w-6 h-6 text-cyan-300" />
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center shrink-0">
+                <Radio className="w-5 h-5 text-cyan-300" />
               </div>
-              <h2 className="font-display text-xl font-bold text-white">
+              <h2 className="font-display text-lg font-bold text-white">
                 Host Console
               </h2>
             </div>
@@ -85,7 +85,7 @@ export function ShowSetupScreen({
             <svg
               viewBox="0 0 48 28"
               fill="none"
-              className="w-12 h-7 shrink-0"
+              className="w-11 h-6 shrink-0"
               aria-hidden="true"
             >
               <path

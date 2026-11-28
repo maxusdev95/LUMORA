@@ -2,6 +2,33 @@ import { VersionNote } from '../types/lumora';
 
 export const VERSION_NOTES: VersionNote[] = [
   {
+    version: 'v0.3.17',
+    date: '2026-11-28',
+    title: 'Home Screen PWA Reliability, Compact UI Overhaul & Smooth Mobile Full-Screen',
+    status: 'PWA & Mobile UI Upgrade Complete',
+    summary:
+      'Fixed Service Worker precache duplication and query-parameter navigation fallback for Home Screen standalone launches, added RootErrorBoundary and dark initial paint guards, and reconstructed the mobile UI with compact h-12 headers, safe-area 100dvh full-screen layouts, a Light Deck / Zones switcher, and GPU-light styling.',
+    completedFeatures: [
+      'Home Screen Standalone PWA Fix: removed duplicate includeAssets from VitePWA, added ignoreURLParametersMatching and navigateFallbackDenylist in Workbox, updated manifest start_url/scope to relative ./, and added RootErrorBoundary + inline dark html/body styling',
+      'Full-Screen Edge-to-Edge Mobile Viewport: enabled viewport-fit=cover, 100dvh containers, env(safe-area-inset-top/bottom) padding (.pt-safe / .pb-safe), and overscroll-behavior-y: contain across Home, Setup, Host, Join, Guest, and Autonomous screens',
+      'Compact MasterDashboard: h-12 header, h-20 docked preview, mobile Light Deck | Zones & Devices view switcher, tighter VerticalFader (132px) and HueColorWheel (144px), and GPU-light card styling for 60fps scrolling',
+      'Single-Viewport HomeScreen & AudienceScreen with thumb-zone flashlight controls and reduced vertical clutter',
+    ],
+    partiallyImplemented: [
+      'Hardware LED torch control works on Android Chrome over HTTPS; Apple iOS Safari/WebKit restricts web camera LED flash access platform-wide',
+    ],
+    simulatedPlaceholders: [],
+    knownIssues: [
+      'Users who added LUMORA to their Home Screen before the updated GitHub Actions build finished must delete the old Home Screen shortcut and re-add it after deployment',
+    ],
+    testsPerformed: [
+      'npm run lint (tsc --noEmit) and npm run build (vite build) — Pending verification',
+    ],
+    nextObjectives: [
+      'Push updated code to GitHub, confirm GitHub Actions builds ./dist, and re-add LUMORA to Home Screen to verify standalone launch',
+    ],
+  },
+  {
     version: 'v0.3.16',
     date: '2026-11-28',
     title: 'WebP Brand Assets, Wave Gradient & 6th Swatch, Screen Brightness Scaling & Clean Preview',

@@ -1,4 +1,4 @@
-import { Settings, Sparkles } from 'lucide-react';
+import { Settings } from 'lucide-react';
 import hostConsoleIcon from '../assets/host-console-icon.webp';
 import joinPartyIcon from '../assets/join-party-icon.webp';
 import { OperatingMode } from '../types/lumora';
@@ -17,70 +17,69 @@ export function HomeScreen({
   onOpenSettings,
 }: HomeScreenProps) {
   return (
-    <div className="min-h-screen flex flex-col bg-[#06060B] text-slate-100">
-      <header className="sticky top-0 z-30 h-14 border-b border-white/10 bg-[#06060B]/90 backdrop-blur-md">
-        <div className="max-w-2xl mx-auto h-full px-4 flex items-center justify-between gap-3">
+    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe">
+      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
+        <div className="max-w-4xl mx-auto h-full px-4 flex items-center justify-between gap-3">
           <LumoraLogo size="sm" />
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton compact />
             <button
               type="button"
               onClick={onOpenSettings}
               aria-label="Settings"
-              className="min-h-[42px] min-w-[42px] px-3 rounded-xl border border-white/15 bg-[#10121C] hover:bg-[#171A29] text-slate-200 inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors"
+              className="min-h-[40px] min-w-[40px] rounded-xl border border-white/12 bg-[#10121C] hover:bg-[#171A29] text-slate-200 inline-flex items-center justify-center transition-colors"
             >
-              <Settings className="w-5 h-5 text-cyan-400" />
+              <Settings className="w-4 h-4 text-cyan-400" />
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-6 flex flex-col justify-center">
-        <section className="relative overflow-hidden rounded-3xl bg-[#0D0F19] border border-cyan-500/25 shadow-[0_0_50px_-18px_rgba(34,211,238,0.35)] p-5 sm:p-8 space-y-6">
-          {/* Neon Party Equalizer & Light-Beam SVG */}
-          <div className="rounded-2xl bg-[#07080F] border border-white/10 p-4 flex items-center justify-between gap-4">
-            <div className="space-y-1 min-w-0">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-widest text-fuchsia-400">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Neon Sync</span>
-              </span>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
-                Party Light Sync
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-4 sm:py-8 flex flex-col justify-center">
+        <section className="rounded-2xl sm:rounded-3xl bg-[#0D0F18] border border-white/10 p-4 sm:p-8 space-y-5">
+          {/* Compact Hero Strip */}
+          <div className="flex items-center justify-between gap-4 pb-4 border-b border-white/10">
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono tracking-wider text-cyan-400 uppercase">
+                Live Crowd Light Sync
+              </p>
+              <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight mt-0.5">
+                Sync Every Screen &amp; LED
               </h1>
             </div>
 
             <svg
-              viewBox="0 0 120 56"
+              viewBox="0 0 96 44"
               fill="none"
-              className="w-28 h-14 shrink-0"
+              className="w-20 h-9 sm:w-28 sm:h-12 shrink-0"
               aria-hidden="true"
             >
               <defs>
-                <linearGradient id="neon-eq" x1="0" y1="56" x2="120" y2="0" gradientUnits="userSpaceOnUse">
+                <linearGradient id="neon-eq" x1="0" y1="44" x2="96" y2="0" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor="#22D3EE" />
                   <stop offset="55%" stopColor="#8B5CF6" />
                   <stop offset="100%" stopColor="#E879F9" />
                 </linearGradient>
               </defs>
-              <rect x="6" y="26" width="8" height="24" rx="4" fill="url(#neon-eq)" opacity="0.7" />
-              <rect x="20" y="14" width="8" height="36" rx="4" fill="url(#neon-eq)" opacity="0.9" />
-              <rect x="34" y="6" width="8" height="44" rx="4" fill="url(#neon-eq)" />
-              <rect x="48" y="20" width="8" height="30" rx="4" fill="url(#neon-eq)" opacity="0.8" />
-              <rect x="62" y="10" width="8" height="40" rx="4" fill="url(#neon-eq)" />
-              <rect x="76" y="18" width="8" height="32" rx="4" fill="url(#neon-eq)" opacity="0.85" />
-              <rect x="90" y="8" width="8" height="42" rx="4" fill="url(#neon-eq)" />
-              <rect x="104" y="24" width="8" height="26" rx="4" fill="url(#neon-eq)" opacity="0.75" />
+              <rect x="4" y="20" width="7" height="20" rx="3.5" fill="url(#neon-eq)" opacity="0.7" />
+              <rect x="16" y="10" width="7" height="30" rx="3.5" fill="url(#neon-eq)" opacity="0.9" />
+              <rect x="28" y="4" width="7" height="36" rx="3.5" fill="url(#neon-eq)" />
+              <rect x="40" y="15" width="7" height="25" rx="3.5" fill="url(#neon-eq)" opacity="0.8" />
+              <rect x="52" y="7" width="7" height="33" rx="3.5" fill="url(#neon-eq)" />
+              <rect x="64" y="14" width="7" height="26" rx="3.5" fill="url(#neon-eq)" opacity="0.85" />
+              <rect x="76" y="6" width="7" height="34" rx="3.5" fill="url(#neon-eq)" />
+              <rect x="88" y="18" width="7" height="22" rx="3.5" fill="url(#neon-eq)" opacity="0.75" />
             </svg>
           </div>
 
-          {/* Big Primary Action Buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {/* Primary Role Actions */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => onCreateShow('master')}
-              className="min-h-[82px] px-5 py-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-fuchsia-400 hover:brightness-110 active:scale-[0.99] text-slate-950 flex items-center gap-4 text-left shadow-[0_0_30px_-6px_rgba(34,211,238,0.55)] transition-all"
+              className="min-h-[76px] sm:min-h-[92px] px-4 py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-fuchsia-400 hover:brightness-105 active:scale-[0.99] text-slate-950 flex items-center gap-3.5 text-left transition-transform"
             >
-              <div className="w-12 h-12 rounded-xl bg-[#06060B] border border-slate-950/20 overflow-hidden flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#06060B] overflow-hidden flex items-center justify-center shrink-0">
                 <img
                   src={hostConsoleIcon}
                   alt="Host Party"
@@ -88,12 +87,12 @@ export function HomeScreen({
                   className="w-full h-full object-cover"
                 />
               </div>
-              <div>
-                <p className="font-display text-lg font-extrabold leading-tight">
+              <div className="min-w-0">
+                <p className="font-display text-base sm:text-lg font-extrabold leading-tight">
                   Host Party
                 </p>
-                <p className="text-xs font-semibold text-slate-900/80 mt-0.5">
-                  Lights &amp; Mic
+                <p className="text-xs font-semibold text-slate-900/80 mt-0.5 truncate">
+                  Control lights, beats &amp; LEDs
                 </p>
               </div>
             </button>
@@ -101,9 +100,9 @@ export function HomeScreen({
             <button
               type="button"
               onClick={onOpenJoinShow}
-              className="min-h-[82px] px-5 py-4 rounded-2xl bg-[#131624] hover:bg-[#191D30] active:scale-[0.99] border border-cyan-400/35 text-white flex items-center gap-4 text-left shadow-[0_0_24px_-10px_rgba(232,121,249,0.45)] transition-all"
+              className="min-h-[76px] sm:min-h-[92px] px-4 py-3.5 rounded-2xl bg-[#131624] hover:bg-[#191E32] active:scale-[0.99] border border-cyan-400/30 text-white flex items-center gap-3.5 text-left transition-transform"
             >
-              <div className="w-12 h-12 rounded-xl bg-[#06060B] border border-cyan-400/35 overflow-hidden flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#06060B] border border-white/15 overflow-hidden flex items-center justify-center shrink-0">
                 <img
                   src={joinPartyIcon}
                   alt="Join Party"
@@ -111,28 +110,24 @@ export function HomeScreen({
                   className="w-full h-full object-cover"
                 />
               </div>
-              <div>
-                <p className="font-display text-lg font-extrabold leading-tight">
+              <div className="min-w-0">
+                <p className="font-display text-base sm:text-lg font-extrabold leading-tight">
                   Join Party
                 </p>
-                <p className="text-xs font-medium text-slate-400 mt-0.5">
-                  Scan QR / Code
+                <p className="text-xs font-medium text-slate-400 mt-0.5 truncate">
+                  Scan QR or enter room code
                 </p>
               </div>
             </button>
           </div>
 
-          {/* Minimal 3-Step Visual Strip */}
-          <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-            <div className="rounded-xl bg-[#090B12] border border-white/10 py-2.5 px-2">
-              <p className="font-mono text-xs font-bold text-cyan-400">1. Host</p>
-            </div>
-            <div className="rounded-xl bg-[#090B12] border border-white/10 py-2.5 px-2">
-              <p className="font-mono text-xs font-bold text-violet-400">2. Scan</p>
-            </div>
-            <div className="rounded-xl bg-[#090B12] border border-white/10 py-2.5 px-2">
-              <p className="font-mono text-xs font-bold text-fuchsia-400">3. Sync</p>
-            </div>
+          {/* Clean Inline Flow Metadata (No Nested Cards) */}
+          <div className="pt-1 flex items-center justify-center gap-3 text-xs font-mono text-slate-400">
+            <span className="text-cyan-400 font-semibold">1. Host</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-violet-400 font-semibold">2. Scan QR</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-fuchsia-400 font-semibold">3. Sync</span>
           </div>
         </section>
       </main>

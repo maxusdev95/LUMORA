@@ -230,14 +230,14 @@ export function AutonomousScreen({
       : 'Idle';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#090A0E] text-slate-100">
+    <div className="min-h-[100dvh] pt-safe pb-safe flex flex-col bg-[#06060B] text-slate-100">
       {/* Header */}
-      <header className="sticky top-0 z-30 h-14 border-b border-white/10 bg-[#090A0E]/90 backdrop-blur-md">
-        <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
+        <div className="max-w-4xl mx-auto h-full px-3 sm:px-5 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={handleExit}
-            className="min-h-[44px] px-2 -ml-2 rounded-lg text-slate-300 hover:text-white inline-flex items-center gap-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-2 -ml-1 rounded-xl text-slate-300 hover:text-white inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
@@ -253,14 +253,14 @@ export function AutonomousScreen({
             type="button"
             onClick={onOpenSettings}
             aria-label="Open Settings"
-            className="min-h-[40px] min-w-[40px] rounded-lg border border-white/10 bg-[#12141B] hover:bg-[#191C26] text-slate-300 inline-flex items-center justify-center transition-colors shrink-0"
+            className="min-h-[38px] min-w-[38px] rounded-xl border border-white/10 bg-[#12141B] hover:bg-[#191C26] text-slate-300 inline-flex items-center justify-center transition-colors shrink-0"
           >
             <Settings className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-5 py-4 space-y-4">
         {/* Top Section: Real Mic Input + Beat Response Preview */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Microphone & Beat Detection Controls */}

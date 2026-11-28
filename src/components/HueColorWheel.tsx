@@ -205,16 +205,9 @@ export function HueColorWheel({
   };
 
   return (
-    <div className="flex flex-col items-center gap-3 select-none w-full">
+    <div className="flex flex-col items-center gap-2 select-none w-full">
       {/* Precision Dark Console Bezel */}
-      <div
-        className="p-2 rounded-full bg-[#06070D] border border-white/15"
-        style={{
-          boxShadow: isGradient
-            ? `0 0 30px -8px ${gradientColors[0]}65, 0 0 24px -10px ${gradientColors[gradientColors.length - 1]}65`
-            : `0 0 28px -8px ${activeHex}75`,
-        }}
-      >
+      <div className="p-1.5 rounded-full bg-[#06070D] border border-white/15">
         <div
           ref={wheelRef}
           role="application"
@@ -223,7 +216,7 @@ export function HueColorWheel({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
           onPointerCancel={handlePointerEnd}
-          className="relative isolate z-0 w-44 h-44 sm:w-48 sm:h-48 rounded-full touch-none cursor-crosshair overflow-hidden"
+          className="relative isolate z-0 w-36 h-36 sm:w-44 sm:h-44 rounded-full touch-none cursor-crosshair overflow-hidden"
           style={{
             backgroundImage:
               'radial-gradient(circle closest-side, #FFFFFF 0%, rgba(255,255,255,0.28) 38%, rgba(255,255,255,0) 90%), conic-gradient(from 0deg, #FF0000 0deg, #FFFF00 60deg, #00FF00 120deg, #00FFFF 180deg, #0000FF 240deg, #FF00FF 300deg, #FF0000 360deg)',

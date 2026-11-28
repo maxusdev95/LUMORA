@@ -125,6 +125,7 @@ export function MasterDashboard({
   const [qrOpen, setQrOpen] = useState(false);
   const [qrExpanded, setQrExpanded] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [mobileSection, setMobileSection] = useState<'deck' | 'crew'>('deck');
 
   // Local immediate drag states for 60fps fader, wheel, and flash-width release calculation
   const [localStrobeBoost, setLocalStrobeBoost] = useState(0);
@@ -570,15 +571,15 @@ export function MasterDashboard({
       : `${lighting.bpm} BPM`;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#06060B] text-slate-100">
-      {/* Neon Console Header */}
-      <header className="sticky top-0 z-40 h-14 border-b border-white/10 bg-[#080912]/95 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto h-full px-4 flex items-center justify-between gap-2">
+    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe">
+      {/* Compact Console Header */}
+      <header className="sticky top-0 z-40 h-12 border-b border-white/10 bg-[#080912]/95 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto h-full px-3 sm:px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setConfirmClose(true)}
-              className="min-h-[40px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold whitespace-nowrap shrink-0"
+              className="min-h-[36px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold whitespace-nowrap shrink-0"
             >
               End
             </button>
@@ -588,20 +589,18 @@ export function MasterDashboard({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* QR Section Open/Close Toggle */}
             <button
               type="button"
               onClick={() => setQrOpen((prev) => !prev)}
               aria-expanded={qrOpen}
               aria-label={qrOpen ? 'Close QR Section' : 'Open QR Section'}
-              className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-all ${
+              className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors ${
                 qrOpen
-                  ? 'bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-200 shadow-[0_0_16px_-6px_rgba(232,121,249,0.65)]'
-                  : 'bg-[#111423] hover:bg-[#191E33] border-white/15 text-slate-200'
+                  ? 'bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-200'
+                  : 'bg-[#111423] hover:bg-[#191E33] border-white/12 text-slate-200'
               }`}
             >
               <QrCode className="w-4 h-4 text-fuchsia-400" />
-              <span className="hidden sm:inline">QR</span>
               <span className="font-mono tabular-nums">{connectedCount}</span>
               {qrOpen ? (
                 <ChevronUp className="w-3.5 h-3.5 text-fuchsia-300" />
@@ -611,14 +610,15 @@ export function MasterDashboard({
             </button>
 
             <span
-              className={`inline-flex items-center gap-1.5 text-xs font-mono px-2.5 py-1.5 rounded-xl border ${
+              className={`inline-flex items-center gap-1 text-xs font-mono px-2 py-1.5 ${
                 connectionState === 'connected'
-                  ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300'
+                  ? 'text-emerald-400'
                   : connectionState === 'error' ||
                     connectionState === 'disconnected'
-                  ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
-                  : 'border-amber-400/35 bg-amber-500/10 text-amber-300'
+                  ? 'text-rose-400'
+                  : 'text-amber-300'
               }`}
+              title={connectionState === 'connected' ? 'Live' : 'Offline'}
             >
               {connectionState === 'connected' ? (
                 <Wifi className="w-4 h-4" />
@@ -634,7 +634,7 @@ export function MasterDashboard({
               type="button"
               onClick={onPreviewAudience}
               aria-label="Guest Preview"
-              className="min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-white/15 bg-[#111423] hover:bg-[#191E33] text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+              className="min-h-[36px] px-2.5 rounded-lg border border-white/12 bg-[#111423] hover:bg-[#191E33] text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
             >
               <Eye className="w-4 h-4 text-cyan-400" />
               <span className="hidden sm:inline">Guest</span>
@@ -644,7 +644,7 @@ export function MasterDashboard({
               type="button"
               onClick={onOpenSettings}
               aria-label="Settings"
-              className="min-h-[40px] min-w-[40px] rounded-xl border border-white/15 bg-[#111423] hover:bg-[#191E33] text-slate-300 inline-flex items-center justify-center shrink-0"
+              className="min-h-[36px] min-w-[36px] rounded-lg border border-white/12 bg-[#111423] hover:bg-[#191E33] text-slate-300 inline-flex items-center justify-center shrink-0"
             >
               <Settings className="w-4 h-4 text-cyan-400" />
             </button>
@@ -655,7 +655,7 @@ export function MasterDashboard({
       {(connectionState === 'reconnecting' ||
         connectionState === 'disconnected' ||
         connectionState === 'error') && (
-        <div className="bg-rose-950/70 border-b border-rose-500/30 px-4 py-2">
+        <div className="bg-rose-950/70 border-b border-rose-500/30 px-3 py-1.5">
           <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 text-xs">
             <span className="text-rose-200 truncate">
               {connectionError || 'Reconnecting...'}
@@ -663,7 +663,7 @@ export function MasterDashboard({
             <button
               type="button"
               onClick={onReconnect}
-              className="px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold shrink-0"
+              className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold shrink-0"
             >
               Retry
             </button>
@@ -671,8 +671,8 @@ export function MasterDashboard({
         </div>
       )}
 
-      {/* Mobile Docked Preview + Center Icon Start/Stop Toggle (Always docked under header on mobile) */}
-      <div className="lg:hidden sticky top-14 z-30 bg-[#06060B]/95 backdrop-blur-md border-b border-white/10 px-4 py-2.5">
+      {/* Compact Mobile Docked Preview (Always docked under header on mobile) */}
+      <div className="lg:hidden sticky top-12 z-30 bg-[#06060B]/95 backdrop-blur-md border-b border-white/10 px-3 py-1.5">
         <LightOutputPreview
           active={isPlaying}
           reactiveOnly={lighting.micSyncActive}
@@ -703,11 +703,11 @@ export function MasterDashboard({
         />
       </div>
 
-      <main className="relative z-0 flex-1 max-w-6xl w-full mx-auto px-4 py-4">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <main className="relative z-0 flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Desktop Docked Preview Column */}
-          <aside className="hidden lg:block lg:col-span-5 lg:sticky lg:top-[72px] space-y-4">
-            <section className="rounded-3xl bg-[#0D0F19] border border-cyan-500/20 p-4">
+          <aside className="hidden lg:block lg:col-span-5 lg:sticky lg:top-16 space-y-3">
+            <section className="rounded-2xl bg-[#0C0E16] border border-white/10 p-3">
               <LightOutputPreview
                 active={isPlaying}
                 reactiveOnly={lighting.micSyncActive}
@@ -740,7 +740,33 @@ export function MasterDashboard({
           </aside>
 
           {/* Main Control Column */}
-          <div className="lg:col-span-7 space-y-4">
+          <div className="lg:col-span-7 space-y-3">
+            {/* Compact Mobile View Switcher (Controls vs Zones & Devices) */}
+            <div className="lg:hidden grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0C0E16] border border-white/10">
+              <button
+                type="button"
+                onClick={() => setMobileSection('deck')}
+                className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+                  mobileSection === 'deck'
+                    ? 'bg-cyan-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Light Deck
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileSection('crew')}
+                className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+                  mobileSection === 'crew'
+                    ? 'bg-fuchsia-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Zones &amp; Devices ({connectedCount})
+              </button>
+            </div>
+
             {/* Toggleable QR Join Section */}
             {qrOpen && (
               <section className="rounded-3xl bg-[#0D0F19] border border-fuchsia-500/30 p-4 space-y-3">
@@ -827,10 +853,12 @@ export function MasterDashboard({
               </section>
             )}
 
+            {/* Light Deck (visible on mobile 'deck' tab and always on desktop) */}
+            <div className={mobileSection === 'deck' ? 'space-y-3' : 'hidden lg:block space-y-3'}>
             {/* 1 & 2. Beat/Rhythm Section (Left) + Brightness/Strobe Vertical Faders (Right) */}
-            <div className="grid grid-cols-12 gap-2.5 sm:gap-4 items-stretch">
+            <div className="grid grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
               {/* Left: Unified Beat & Rhythm (or Gradient Speed) Section */}
-              <section className="col-span-7 rounded-3xl bg-[#0D0F19] border border-white/10 p-3 sm:p-4 flex flex-col justify-between gap-2.5">
+              <section className="col-span-7 rounded-2xl bg-[#0C0E16] border border-white/10 p-2.5 sm:p-3.5 flex flex-col justify-between gap-2">
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <h2 className="font-display text-sm font-bold text-white truncate">
@@ -1013,7 +1041,7 @@ export function MasterDashboard({
               </section>
 
               {/* Right: Vertical Brightness & Strobe Sliders */}
-              <section className="col-span-5 rounded-3xl bg-[#0D0F19] border border-white/10 p-2.5 sm:p-4 flex flex-col gap-2.5">
+              <section className="col-span-5 rounded-2xl bg-[#0C0E16] border border-white/10 p-2.5 sm:p-3.5 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-1">
                   <h2 className="font-display text-xs sm:text-sm font-bold text-white">
                     Output
@@ -1081,8 +1109,8 @@ export function MasterDashboard({
               </section>
             </div>
 
-            {/* 2.5 Flash Width (calculated on release) + Flash Toggle */}
-            <section className="rounded-3xl bg-[#0D0F19] border border-white/10 p-4 space-y-2.5">
+            {/* 2.5 Flash Width (calculated on release) + Flash & LED Toggles */}
+            <section className="rounded-2xl bg-[#0C0E16] border border-white/10 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <label
                   htmlFor="master-flash-duration"
@@ -1189,7 +1217,7 @@ export function MasterDashboard({
             </section>
 
             {/* 3. Categorized Color | Gradient | RGB Deck */}
-            <section className="rounded-3xl bg-[#0D0F19] border border-white/10 p-4 space-y-4">
+            <section className="rounded-2xl bg-[#0C0E16] border border-white/10 p-3 sm:p-4 space-y-3">
               {/* Top Category Switcher: Color | Gradient | RGB */}
               <div className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1 rounded-2xl bg-[#07080F] border border-white/10">
                 <button
@@ -1840,10 +1868,11 @@ export function MasterDashboard({
                 </div>
               )}
             </section>
+            </div>
 
-            {/* 5. Zones & Synced Devices */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-              <section className="md:col-span-5 rounded-3xl bg-[#0D0F19] border border-white/10 p-4 space-y-3">
+            {/* 5. Zones & Synced Devices (mobile 'crew' tab + always visible on desktop) */}
+            <div className={`${mobileSection === 'crew' ? 'grid' : 'hidden lg:grid'} grid-cols-1 md:grid-cols-12 gap-3`}>
+              <section className="md:col-span-5 rounded-2xl bg-[#0C0E16] border border-white/10 p-3 space-y-2.5">
                 <h2 className="font-display text-sm font-bold text-white">
                   Zones
                 </h2>
@@ -1898,7 +1927,7 @@ export function MasterDashboard({
                 </div>
               </section>
 
-              <section className="md:col-span-7 rounded-3xl bg-[#0D0F19] border border-white/10 p-4 space-y-3">
+              <section className="md:col-span-7 rounded-2xl bg-[#0C0E16] border border-white/10 p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-display text-sm font-bold text-white">
                     Devices

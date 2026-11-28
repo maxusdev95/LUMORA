@@ -11,16 +11,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import flashlightIcon from '../assets/flashlight-icon.webp';
-import {
-  COLOR_PRESETS,
-  GROUP_DEFINITIONS,
-  LIGHTING_TEMPLATES,
-} from '../data/presets';
-import {
-  isInsideIframe,
-  torchController,
-  TorchStatus,
-} from '../hardware/torchController';
+import { COLOR_PRESETS, LIGHTING_TEMPLATES } from '../data/presets';
+import { isInsideIframe, torchController, TorchStatus } from '../hardware/torchController';
 import {
   GroupId,
   LightingSyncState,
@@ -30,35 +22,42 @@ import { LightOutputPreview } from './LightOutputPreview';
 
 interface AudienceScreenProps {
   sessionId: string;
-  participantId: string;
   deviceName: string;
+  participantId: string;
   assignedGroup: GroupId;
+  hostBrightnessOverride?: number | null;
   lighting: LightingSyncState;
-  beatTick: number;
   connectionState: SocketConnectionState;
   statusMessage: string;
-  onLeaveShow: () => void;
+  beatTick: number;
   onReconnect: () => void;
+  onLeaveShow: () => void;
 }
+
+const GROUP_LABELS: Record<GroupId, string> = {
+  floor: 'Floor',
+  balcony: 'Balcony',
+  booth: 'DJ Booth',
+};
 
 export function AudienceScreen({
   sessionId,
-  participantId,
   deviceName,
+  participantId,
   assignedGroup,
+  hostBrightnessOverride = null,
   lighting,
-  beatTick,
   connectionState,
   statusMessage,
-  onLeaveShow,
+  beatTick,
   onReconnect,
+  onLeaveShow,
 }: AudienceScreenProps) {
+  const [localBrightness, setLocalBrightness] = useState<number | null>(null);
   const [torchArmed, setTorchArmed] = useState(false);
   const [torchStatus, setTorchStatus] = useState<TorchStatus>('idle');
   const [torchMessage, setTorchMessage] = useState('');
   const [lightLit, setLightLit] = useState(false);
-  // Null = follow Host brightness; number = local device brightness override (0..100)
-  const [localBrightness, setLocalBrightness] = useState<number | null>(null);
 
   const selectedColor =
     COLOR_PRESETS.find((c) => c.id === lighting.colorId) ?? {
@@ -71,47 +70,40 @@ export function AudienceScreen({
     LIGHTING_TEMPLATES[0];
 
   const isGroupMuted = lighting.mutedGroups.includes(assignedGroup);
-  const groupLabel =
-    GROUP_DEFINITIONS.find((g) => g.id === assignedGroup)?.name ?? 'Floor';
-
+  const effectiveBlackout = lighting.status === 'blackout' || isGroupMuted;
+  const effectiveActive = lighting.status === 'playing' && !effectiveBlackout;
   const isConnected = connectionState === 'connected';
   const isConnecting =
     connectionState === 'connecting' || connectionState === 'reconnecting';
+  const groupLabel = GROUP_LABELS[assignedGroup] ?? 'Floor';
 
-  const effectiveBlackout =
-    lighting.status === 'blackout' || isGroupMuted || !isConnected;
-  const effectiveActive =
-    isConnected && lighting.status === 'playing' && !isGroupMuted;
+  const hostTargetBrightness =
+    hostBrightnessOverride !== null ? hostBrightnessOverride : lighting.intensity;
+  const effectiveBrightness =
+    localBrightness !== null ? localBrightness : hostTargetBrightness;
 
-  // Whenever Host moves the main Brightness slider, all connected devices follow it immediately
   useEffect(() => {
-    setLocalBrightness(null);
-  }, [lighting.intensity]);
+    if (hostBrightnessOverride !== null) {
+      setLocalBrightness(null);
+    }
+  }, [hostBrightnessOverride]);
 
-  const effectiveBrightness = localBrightness ?? lighting.intensity;
-
-  // Screen Wake Lock keeps Guest display awake during party sync
+  // Keep mobile screen awake while Guest view is open
   useEffect(() => {
     let wakeLock: { release: () => Promise<void> } | null = null;
     let cancelled = false;
+    const nav = navigator as unknown as {
+      wakeLock?: {
+        request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+      };
+    };
 
     const acquireWakeLock = async () => {
+      if (!nav.wakeLock || cancelled) return;
       try {
-        const nav = navigator as Navigator & {
-          wakeLock?: {
-            request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
-          };
-        };
-        if (nav.wakeLock && document.visibilityState === 'visible') {
-          const lock = await nav.wakeLock.request('screen');
-          if (cancelled) {
-            void lock.release().catch(() => {});
-          } else {
-            wakeLock = lock;
-          }
-        }
+        wakeLock = await nav.wakeLock.request('screen');
       } catch {
-        // Wake Lock not supported or battery saver active
+        // Ignore wake lock errors when battery saver or frame policy restricts it
       }
     };
 
@@ -147,7 +139,6 @@ export function AudienceScreen({
     lightLit,
   ]);
 
-  // Cleanly release hardware torch on unmount
   useEffect(() => {
     return () => {
       void torchController.disable();
@@ -168,28 +159,24 @@ export function AudienceScreen({
     const res = await torchController.enable();
     setTorchStatus(res.status);
     setTorchMessage(res.message);
-    if (res.status === 'ready') {
-      setTorchArmed(true);
-    } else {
-      setTorchArmed(false);
-    }
+    setTorchArmed(res.status === 'ready');
   };
 
   return (
     <div
-      className="min-h-screen flex flex-col bg-[#06060B] text-slate-100 transition-[filter] duration-150"
+      className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe transition-[filter] duration-150"
       style={{
         filter: `brightness(${(0.2 + 0.8 * (effectiveBrightness / 100)).toFixed(2)})`,
       }}
     >
-      <header className="sticky top-0 z-40 h-14 border-b border-white/10 bg-[#06060B]/90 backdrop-blur-md">
-        <div className="max-w-md mx-auto h-full px-4 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-40 h-12 border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
+        <div className="max-w-xl mx-auto h-full px-4 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onLeaveShow}
-            className="min-h-[44px] px-2 -ml-2 rounded-lg text-slate-300 hover:text-white inline-flex items-center gap-1.5 text-sm font-medium shrink-0"
+            className="min-h-[40px] px-2 -ml-2 rounded-lg text-slate-300 hover:text-white inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium shrink-0"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
             <span>Leave</span>
           </button>
 
@@ -203,107 +190,108 @@ export function AudienceScreen({
         </div>
       </header>
 
-      <main className="flex-1 max-w-md w-full mx-auto px-4 py-4 flex flex-col justify-between gap-4">
-        <div className="space-y-3.5">
-          {/* Compact Connection & Mode Strip */}
-          <section className="rounded-2xl bg-[#0D0F19] border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-            <div
-              className={`flex items-center gap-2 font-semibold truncate ${
-                isConnected
-                  ? 'text-emerald-400'
-                  : isConnecting
-                  ? 'text-amber-300'
-                  : 'text-rose-400'
-              }`}
-            >
-              {isConnecting ? (
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              ) : isConnected ? (
-                <Wifi className="w-4 h-4 shrink-0" />
-              ) : (
-                <WifiOff className="w-4 h-4 shrink-0" />
-              )}
-              <span className="truncate">{deviceName}</span>
-            </div>
+      <main className="flex-1 max-w-xl w-full mx-auto px-4 py-3 flex flex-col justify-between gap-3">
+        {/* Compact Unboxed Status Metadata */}
+        <div className="flex items-center justify-between gap-2 px-1 text-xs">
+          <div
+            className={`flex items-center gap-1.5 font-semibold truncate ${
+              isConnected
+                ? 'text-emerald-400'
+                : isConnecting
+                ? 'text-amber-300'
+                : 'text-rose-400'
+            }`}
+          >
+            {isConnecting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : isConnected ? (
+              <Wifi className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="truncate">{deviceName}</span>
+          </div>
 
-            <div className="flex items-center gap-2 font-mono text-[11px] text-slate-400 shrink-0">
-              <span>{groupLabel}</span>
-              {lighting.micSyncActive ? (
-                <span className="inline-flex items-center gap-1 text-fuchsia-300">
-                  <Mic className="w-3.5 h-3.5" />
-                  <span>Mic</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-cyan-300">
-                  <Radio className="w-3.5 h-3.5" />
-                  <span>{lighting.bpm}</span>
-                </span>
-              )}
-            </div>
-          </section>
+          <div className="flex items-center gap-2 font-mono text-[11px] text-slate-400 shrink-0">
+            <span>{groupLabel}</span>
+            <span aria-hidden="true">·</span>
+            {lighting.micSyncActive ? (
+              <span className="inline-flex items-center gap-1 text-fuchsia-300">
+                <Mic className="w-3 h-3" />
+                <span>Mic</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-cyan-300">
+                <Radio className="w-3 h-3" />
+                <span>{lighting.bpm}</span>
+              </span>
+            )}
+          </div>
+        </div>
 
-          {(connectionState === 'disconnected' ||
-            connectionState === 'error') && (
-            <div className="rounded-2xl border border-rose-500/35 bg-rose-950/50 p-3 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-rose-200 truncate">
-                  {statusMessage || 'Disconnected'}
+        {(connectionState === 'disconnected' ||
+          connectionState === 'error') && (
+          <div className="rounded-xl border border-rose-500/35 bg-rose-950/45 px-3 py-2 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-rose-200 truncate">
+                {statusMessage || 'Disconnected'}
+              </p>
+              {participantId && (
+                <p className="text-[10px] font-mono text-rose-300/75 truncate">
+                  {participantId}
                 </p>
-                {participantId && (
-                  <p className="text-[11px] font-mono text-rose-300/75 truncate">
-                    {participantId}
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={onReconnect}
-                className="min-h-[42px] px-3.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
-              >
-                <RefreshCw className="w-4 h-4" />
-                <span>Retry</span>
-              </button>
+              )}
             </div>
-          )}
+            <button
+              type="button"
+              onClick={onReconnect}
+              className="min-h-[36px] px-3 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
 
-          {/* Docked Synced Light Preview (no text, with Fullscreen Maximize Toggle) */}
-          <section className="sticky top-14 z-30 -mx-4 px-4 pt-1 pb-2.5 bg-[#06060B]/95 backdrop-blur-md border-b border-white/10">
-            <LightOutputPreview
-              active={effectiveActive}
-              reactiveOnly={lighting.micSyncActive}
-              blackout={effectiveBlackout}
-              colorHex={selectedColor.hex}
-              secondaryHex={selectedColor.secondaryHex}
-              lightCategory={lighting.lightCategory ?? 'color'}
-              rgbMode={lighting.rgbMode ?? 'flashy'}
-              templatePattern={selectedTemplate.pattern}
-              colorBehavior={lighting.colorBehavior ?? 'sharp'}
-              velocity={lighting.velocity ?? 100}
-              hueShift={lighting.hueShift ?? 0}
-              bpm={lighting.bpm}
-              rhythm={lighting.rhythm}
-              flashDurationMs={lighting.flashDurationMs}
-              flashEnabled={lighting.flashEnabled ?? true}
-              intensity={effectiveBrightness}
-              strobeBoost={lighting.strobeBoost ?? 0}
-              syncEpoch={lighting.syncEpoch ?? 0}
-              gradientStyle={lighting.gradientStyle ?? 'linear'}
-              gradientDirection={lighting.gradientDirection ?? 'forward'}
-              gradientBehavior={lighting.gradientBehavior ?? 'glide'}
-              gradientColors={lighting.gradientColors}
-              manualBeatTick={beatTick}
-              tall
-              allowFullscreen
-              onLitChange={setLightLit}
-            />
-          </section>
+        {/* Primary Light Output Canvas (clean, text-free, with fullscreen toggle) */}
+        <div className="flex-1 flex flex-col justify-center">
+          <LightOutputPreview
+            active={effectiveActive}
+            reactiveOnly={lighting.micSyncActive}
+            blackout={effectiveBlackout}
+            colorHex={selectedColor.hex}
+            secondaryHex={selectedColor.secondaryHex}
+            lightCategory={lighting.lightCategory ?? 'color'}
+            rgbMode={lighting.rgbMode ?? 'flashy'}
+            templatePattern={selectedTemplate.pattern}
+            colorBehavior={lighting.colorBehavior ?? 'sharp'}
+            velocity={lighting.velocity ?? 100}
+            hueShift={lighting.hueShift ?? 0}
+            bpm={lighting.bpm}
+            rhythm={lighting.rhythm}
+            flashDurationMs={lighting.flashDurationMs}
+            flashEnabled={lighting.flashEnabled ?? true}
+            intensity={effectiveBrightness}
+            strobeBoost={lighting.strobeBoost ?? 0}
+            syncEpoch={lighting.syncEpoch ?? 0}
+            gradientStyle={lighting.gradientStyle ?? 'linear'}
+            gradientDirection={lighting.gradientDirection ?? 'forward'}
+            gradientBehavior={lighting.gradientBehavior ?? 'glide'}
+            gradientColors={lighting.gradientColors}
+            manualBeatTick={beatTick}
+            tall
+            allowFullscreen
+            onLitChange={setLightLit}
+          />
+        </div>
 
-          {/* Local Device Brightness Control */}
-          <section className="rounded-2xl bg-[#0D0F19] border border-white/10 p-4 space-y-3">
+        {/* Thumb-Zone Controls: Brightness + Camera Flashlight */}
+        <div className="space-y-2.5">
+          <section className="rounded-2xl bg-[#0D0F18] border border-white/10 px-3.5 py-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Sun className="w-5 h-5 text-cyan-300 shrink-0" />
-                <span className="text-sm font-bold text-white">Brightness</span>
+              <div className="flex items-center gap-2">
+                <Sun className="w-4 h-4 text-cyan-300 shrink-0" />
+                <span className="text-xs font-bold text-white">Brightness</span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -311,13 +299,13 @@ export function AudienceScreen({
                   <button
                     type="button"
                     onClick={() => setLocalBrightness(null)}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#16192A] hover:bg-[#1E2238] border border-white/15 text-[11px] font-mono text-cyan-300 inline-flex items-center gap-1"
+                    className="min-h-[28px] px-2 rounded-lg bg-[#16192A] hover:bg-[#1E2238] border border-white/15 text-[10px] font-mono text-cyan-300 inline-flex items-center gap-1"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>Host</span>
                   </button>
                 )}
-                <span className="font-mono tabular-nums text-base font-bold text-cyan-300">
+                <span className="font-mono tabular-nums text-sm font-bold text-cyan-300">
                   {effectiveBrightness}%
                 </span>
               </div>
@@ -333,96 +321,81 @@ export function AudienceScreen({
               className="w-full console-slider"
             />
           </section>
-        </div>
 
-        {/* Camera Flashlight (Real Hardware LED Torch Toggle) */}
-        <button
-          type="button"
-          onClick={() => void handleToggleFlashlight()}
-          disabled={torchStatus === 'requesting'}
-          className={`w-full min-h-[68px] px-5 py-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
-            torchArmed && hostTorchAllowed
-              ? 'bg-gradient-to-r from-cyan-400 to-fuchsia-400 text-slate-950 border-cyan-300 shadow-[0_0_26px_-8px_rgba(34,211,238,0.55)]'
-              : torchArmed
-              ? 'bg-amber-400/20 text-amber-200 border-amber-400/40'
-              : 'bg-[#0D0F19] hover:bg-[#141727] text-slate-200 border-white/15'
-          }`}
-        >
-          <div className="flex items-center gap-3.5 text-left min-w-0">
-            <div
-              className={`w-11 h-11 rounded-xl overflow-hidden border flex items-center justify-center shrink-0 ${
-                torchArmed && hostTorchAllowed
-                  ? 'border-slate-950/30 bg-[#06060B]'
-                  : 'border-white/15 bg-[#06060B]'
-              }`}
-            >
-              {torchStatus === 'requesting' ? (
-                <Loader2 className="w-6 h-6 animate-spin text-cyan-300" />
-              ) : (
-                <img
-                  src={flashlightIcon}
-                  alt="Camera Flashlight"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              )}
-            </div>
-            <div className="min-w-0">
-              <span className="font-display text-base font-extrabold block">
-                Camera Flashlight
-              </span>
-              {(torchMessage || hostTorchAllowed) && (
-                <span
-                  className={`text-[11px] leading-snug block ${
+          <button
+            type="button"
+            onClick={() => void handleToggleFlashlight()}
+            disabled={torchStatus === 'requesting'}
+            className={`w-full min-h-[56px] px-4 py-2.5 rounded-2xl border flex items-center justify-between gap-3 transition-transform active:scale-[0.99] ${
+              torchArmed && hostTorchAllowed
+                ? 'bg-gradient-to-r from-cyan-400 to-fuchsia-400 text-slate-950 border-cyan-300'
+                : torchArmed
+                ? 'bg-amber-400/20 text-amber-200 border-amber-400/40'
+                : 'bg-[#0D0F18] hover:bg-[#141727] text-slate-200 border-white/12'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0 text-left">
+              <div className="w-9 h-9 rounded-xl bg-black/30 border border-white/15 overflow-hidden flex items-center justify-center shrink-0">
+                {torchStatus === 'requesting' ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-cyan-300" />
+                ) : (
+                  <img
+                    src={flashlightIcon}
+                    alt="Camera Flashlight"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold leading-tight">
+                  Camera Flashlight
+                </p>
+                <p
+                  className={`text-[11px] truncate ${
                     torchArmed && hostTorchAllowed
-                      ? 'text-slate-900/80 font-semibold'
-                      : torchStatus === 'unsupported' ||
-                        torchStatus === 'denied' ||
-                        torchStatus === 'error'
-                      ? 'text-rose-300'
+                      ? 'text-slate-950/80 font-semibold'
                       : 'text-slate-400'
                   }`}
                 >
-                  {!hostTorchAllowed && torchArmed
-                    ? 'LED OFF by Host'
-                    : torchMessage ||
-                      (hostTorchAllowed
-                        ? 'Host LED ON · Tap to sync camera flash'
-                        : '')}
-                </span>
-              )}
-              {torchStatus === 'denied' && isInsideIframe() && (
-                <a
-                  href={typeof window !== 'undefined' ? window.location.href : '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-block mt-1 text-[11px] font-semibold text-cyan-300 underline"
-                >
-                  Open direct tab for camera permission
-                </a>
-              )}
+                  {torchStatus === 'ready'
+                    ? hostTorchAllowed
+                      ? 'Rear LED active with show'
+                      : 'LED armed · Host LED OFF'
+                    : torchStatus === 'requesting'
+                    ? 'Requesting camera...'
+                    : torchMessage || 'Tap to sync rear LED'}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <span
-            className={`font-mono text-xs font-extrabold uppercase px-3 py-1.5 rounded-xl shrink-0 ${
-              torchArmed && hostTorchAllowed
-                ? 'bg-slate-950 text-cyan-300'
-                : torchArmed
-                ? 'bg-amber-500/20 text-amber-200'
-                : 'bg-white/10 text-slate-400'
-            }`}
-          >
-            {torchStatus === 'requesting'
-              ? '...'
-              : torchArmed
-              ? hostTorchAllowed
-                ? 'ON'
-                : 'HOLD'
-              : 'OFF'}
-          </span>
-        </button>
+            <span
+              className={`font-mono text-xs font-extrabold shrink-0 ${
+                torchArmed && hostTorchAllowed
+                  ? 'text-slate-950'
+                  : torchArmed
+                  ? 'text-amber-300'
+                  : 'text-cyan-300'
+              }`}
+            >
+              {torchArmed ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          {torchStatus === 'denied' && isInsideIframe() && (
+            <div className="text-[11px] text-amber-300 flex items-center justify-between gap-2 px-1">
+              <span>Blocked inside preview frame.</span>
+              <a
+                href={typeof window !== 'undefined' ? window.location.href : '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-cyan-300 underline shrink-0"
+              >
+                Open Standalone
+              </a>
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );
