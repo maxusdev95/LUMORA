@@ -68,7 +68,8 @@ export type GradientStyle =
   | 'reflect'
   | 'circular'
   | 'conic'
-  | 'aurora';
+  | 'aurora'
+  | 'wave';
 export type GradientDirection = 'forward' | 'reverse' | 'vertical' | 'bounce';
 export type GradientBehavior = 'glide' | 'surge' | 'breathe';
 

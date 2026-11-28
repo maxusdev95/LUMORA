@@ -120,6 +120,13 @@ export const GRADIENT_PRESET_TEMPLATES: LightPresetTemplate[] = [
     templateId: 'neon-gradient',
     gradientColors: ['#22D3EE', '#6366F1', '#D946EF'],
   },
+  {
+    id: 'gtpl-toxic-pulse',
+    category: 'gradient',
+    name: 'Toxic Pulse',
+    templateId: 'neon-gradient',
+    gradientColors: ['#84CC16', '#06B6D4', '#EC4899'],
+  },
 ];
 
 export const GRADIENT_RAMPS: GradientRampPreset[] = [
@@ -147,6 +154,11 @@ export const GRADIENT_RAMPS: GradientRampPreset[] = [
     id: 'uv-ice',
     name: 'UV Ice',
     colors: ['#22D3EE', '#6366F1', '#D946EF'],
+  },
+  {
+    id: 'toxic-pulse',
+    name: 'Toxic Pulse',
+    colors: ['#84CC16', '#06B6D4', '#EC4899'],
   },
 ];
 

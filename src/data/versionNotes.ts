@@ -2,6 +2,35 @@ import { VersionNote } from '../types/lumora';
 
 export const VERSION_NOTES: VersionNote[] = [
   {
+    version: 'v0.3.16',
+    date: '2026-11-28',
+    title: 'WebP Brand Assets, Wave Gradient & 6th Swatch, Screen Brightness Scaling & Clean Preview',
+    status: 'Visual Assets, FX Refinement & Verified Build',
+    summary:
+      'Generated custom .webp logo and action icons in src/assets, added the 6th Gradient Swatch (Toxic Pulse) and 6th Gradient Style (Wave), removed Speed/Velocity FX sliders, removed all text from the light preview sections, and enabled live screen brightness scaling via the Brightness slider.',
+    completedFeatures: [
+      'Custom WebP App Logo & Icons: generated lumora-logo.webp, lumora-icon.webp, host-console-icon.webp, join-party-icon.webp, and flashlight-icon.webp in src/assets (and favicon in public/lumora-icon.webp) wired into index.html, LumoraLogo, HomeScreen, and AudienceScreen',
+      'Live Device Screen Brightness: Output Bright slider (0%–100%) scales Guest screen luminance smoothly via CSS brightness filter plus full black-backed 0%–100% opacity in LightOutputPreview and fullscreen mode',
+      'Clean Text-Free Light Preview: removed all status, label, BPM, and sublabel text overlays from docked Host/Guest preview panels and LightOutputPreview, leaving only the centered Play/Stop icon toggle and Maximize icon',
+      'Removed Speed / Velocity sliders from both Color FX and Gradient FX decks',
+      'Added 6th Gradient Swatch (Toxic Pulse) and 6th Gradient Style (Wave) with dual intersecting sine-angled linear wave layers',
+    ],
+    partiallyImplemented: [
+      'Hardware LED torch control works on Android Chrome over HTTPS; Apple iOS Safari/WebKit restricts web camera LED flash access platform-wide',
+    ],
+    simulatedPlaceholders: [],
+    knownIssues: [
+      'Sessions and participant connections live in server memory and clear on server restart (single-instance deployment)',
+    ],
+    testsPerformed: [
+      'npm run lint (tsc --noEmit) and npm run build (vite build) — Passed',
+      'Live server /health v0.3.16, /lumora-icon.webp asset fetch, and WebSocket sync check (gradientStyle: wave + intensity: 25) — Passed',
+    ],
+    nextObjectives: [
+      'Confirm live Android Chrome LED torch and screen brightness sync during active party sessions',
+    ],
+  },
+  {
     version: 'v0.3.15',
     date: '2026-11-28',
     title: 'Camera Iframe Permission Fix, Centered Play/Stop Icon & Unified LED/Brightness Controls',

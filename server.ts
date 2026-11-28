@@ -49,6 +49,7 @@ const VALID_GRADIENT_STYLES: GradientStyle[] = [
   'circular',
   'conic',
   'aurora',
+  'wave',
 ];
 const VALID_GRADIENT_DIRECTIONS: GradientDirection[] = [
   'forward',

@@ -1,4 +1,6 @@
-import { QrCode, Radio, Settings, Sparkles } from 'lucide-react';
+import { Settings, Sparkles } from 'lucide-react';
+import hostConsoleIcon from '../assets/host-console-icon.webp';
+import joinPartyIcon from '../assets/join-party-icon.webp';
 import { OperatingMode } from '../types/lumora';
 import { LumoraLogo } from './LumoraLogo';
 
@@ -74,8 +76,13 @@ export function HomeScreen({
               onClick={() => onCreateShow('master')}
               className="min-h-[82px] px-5 py-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-fuchsia-400 hover:brightness-110 active:scale-[0.99] text-slate-950 flex items-center gap-4 text-left shadow-[0_0_30px_-6px_rgba(34,211,238,0.55)] transition-all"
             >
-              <div className="w-12 h-12 rounded-xl bg-slate-950/15 flex items-center justify-center shrink-0">
-                <Radio className="w-7 h-7" />
+              <div className="w-12 h-12 rounded-xl bg-[#06060B] border border-slate-950/20 overflow-hidden flex items-center justify-center shrink-0">
+                <img
+                  src={hostConsoleIcon}
+                  alt="Host Party"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               </div>
               <div>
                 <p className="font-display text-lg font-extrabold leading-tight">
@@ -92,8 +99,13 @@ export function HomeScreen({
               onClick={onOpenJoinShow}
               className="min-h-[82px] px-5 py-4 rounded-2xl bg-[#131624] hover:bg-[#191D30] active:scale-[0.99] border border-cyan-400/35 text-white flex items-center gap-4 text-left shadow-[0_0_24px_-10px_rgba(232,121,249,0.45)] transition-all"
             >
-              <div className="w-12 h-12 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center shrink-0">
-                <QrCode className="w-7 h-7 text-cyan-300" />
+              <div className="w-12 h-12 rounded-xl bg-[#06060B] border border-cyan-400/35 overflow-hidden flex items-center justify-center shrink-0">
+                <img
+                  src={joinPartyIcon}
+                  alt="Join Party"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               </div>
               <div>
                 <p className="font-display text-lg font-extrabold leading-tight">

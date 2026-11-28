@@ -134,7 +134,6 @@ export function MasterDashboard({
     null
   );
   const [dragFlashMs, setDragFlashMs] = useState<number | null>(null);
-  const [dragVelocity, setDragVelocity] = useState<number | null>(null);
   const [dragHueShift, setDragHueShift] = useState<number | null>(null);
   const [selectedStopIndex, setSelectedStopIndex] = useState(0);
   const [customTemplates, setCustomTemplates] = useState<LightPresetTemplate[]>(
@@ -455,7 +454,6 @@ export function MasterDashboard({
   const isFlashEnabled = lighting.flashEnabled !== false;
   const isTorchEnabled = lighting.torchEnabled === true;
   const activeFlashDurationMs = dragFlashMs ?? lighting.flashDurationMs;
-  const activeVelocity = dragVelocity ?? lighting.velocity ?? 100;
   const activeHueShift = dragHueShift ?? lighting.hueShift ?? 0;
   const activeColorBehavior: ColorBehavior = lighting.colorBehavior ?? 'sharp';
   const activeGradientStyle: GradientStyle = lighting.gradientStyle ?? 'linear';
@@ -685,7 +683,6 @@ export function MasterDashboard({
           rgbMode={activeRgbMode}
           templatePattern={isGradientMode ? 'gradient' : selectedTemplate.pattern}
           colorBehavior={activeColorBehavior}
-          velocity={activeVelocity}
           hueShift={activeHueShift}
           bpm={lighting.bpm}
           rhythm={lighting.rhythm}
@@ -710,32 +707,7 @@ export function MasterDashboard({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Desktop Docked Preview Column */}
           <aside className="hidden lg:block lg:col-span-5 lg:sticky lg:top-[72px] space-y-4">
-            <section className="rounded-3xl bg-[#0D0F19] border border-cyan-500/20 p-4 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Zap className="w-4 h-4 text-cyan-400 shrink-0" />
-                  <span className="font-display text-sm font-bold text-white truncate">
-                    {isRgbMode
-                      ? `RGB · ${activeRgbMode.toUpperCase()}`
-                      : isGradientMode
-                      ? 'Gradient'
-                      : 'Color'}{' '}
-                    · {lighting.bpm} BPM
-                  </span>
-                </div>
-                <span
-                  className={`text-xs font-mono uppercase font-bold shrink-0 ${
-                    isBlackout
-                      ? 'text-rose-400'
-                      : isPlaying
-                      ? 'text-cyan-300'
-                      : 'text-slate-400'
-                  }`}
-                >
-                  {isBlackout ? 'Off' : isPlaying ? 'Live' : 'Ready'}
-                </span>
-              </div>
-
+            <section className="rounded-3xl bg-[#0D0F19] border border-cyan-500/20 p-4">
               <LightOutputPreview
                 active={isPlaying}
                 reactiveOnly={lighting.micSyncActive}
@@ -746,7 +718,6 @@ export function MasterDashboard({
                 rgbMode={activeRgbMode}
                 templatePattern={isGradientMode ? 'gradient' : selectedTemplate.pattern}
                 colorBehavior={activeColorBehavior}
-                velocity={activeVelocity}
                 hueShift={activeHueShift}
                 bpm={lighting.bpm}
                 rhythm={lighting.rhythm}
@@ -764,9 +735,6 @@ export function MasterDashboard({
                 allowFullscreen
                 onLitChange={isDesktopLayout ? setHostLightLit : undefined}
                 onTogglePlay={() => setStatus(isPlaying ? 'blackout' : 'playing')}
-                label={
-                  isRgbMode ? `RGB · ${activeRgbMode.toUpperCase()}` : undefined
-                }
               />
             </section>
           </aside>
@@ -1419,50 +1387,8 @@ export function MasterDashboard({
                       </div>
                     </div>
 
-                    {/* Velocity & Hue Shift Sliders */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      <div className="space-y-1.5 rounded-2xl bg-[#07080F] border border-white/10 p-3">
-                        <div className="flex items-center justify-between text-xs">
-                          <label
-                            htmlFor="color-fx-velocity"
-                            className="font-semibold text-slate-300"
-                          >
-                            Velocity
-                          </label>
-                          <span className="font-mono tabular-nums font-bold text-cyan-300">
-                            {activeVelocity}%
-                          </span>
-                        </div>
-                        <input
-                          id="color-fx-velocity"
-                          type="range"
-                          min={20}
-                          max={200}
-                          step={5}
-                          value={activeVelocity}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            setDragVelocity(val);
-                            throttledUpdateLighting({ velocity: val });
-                          }}
-                          onPointerUp={() => {
-                            if (dragVelocity !== null) {
-                              const val = dragVelocity;
-                              setDragVelocity(null);
-                              onUpdateLighting({ velocity: val });
-                            }
-                          }}
-                          onTouchEnd={() => {
-                            if (dragVelocity !== null) {
-                              const val = dragVelocity;
-                              setDragVelocity(null);
-                              onUpdateLighting({ velocity: val });
-                            }
-                          }}
-                          className="w-full console-slider"
-                        />
-                      </div>
-
+                    {/* Hue Shift Slider */}
+                    <div className="pt-1">
                       <div className="space-y-1.5 rounded-2xl bg-[#07080F] border border-white/10 p-3">
                         <div className="flex items-center justify-between text-xs">
                           <label
@@ -1580,7 +1506,7 @@ export function MasterDashboard({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                       {visibleGradientTemplates.map((tpl) => {
                         const gradColors = tpl.gradientColors ?? [
                           '#06B6D4',
@@ -1686,12 +1612,12 @@ export function MasterDashboard({
                       </span>
                     </div>
 
-                    {/* Gradient Style: Linear, Reflect, Circular, Conic, Aurora */}
+                    {/* Gradient Style: Linear, Reflect, Circular, Conic, Aurora, Wave */}
                     <div className="space-y-1.5">
                       <span className="text-[11px] font-semibold text-slate-400">
                         Style
                       </span>
-                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                         {(
                           [
                             { id: 'linear', label: 'Linear' },
@@ -1699,6 +1625,7 @@ export function MasterDashboard({
                             { id: 'circular', label: 'Circular' },
                             { id: 'conic', label: 'Conic' },
                             { id: 'aurora', label: 'Aurora' },
+                            { id: 'wave', label: 'Wave' },
                           ] as const
                         ).map((st) => {
                           const active = activeGradientStyle === st.id;
@@ -1791,50 +1718,8 @@ export function MasterDashboard({
                       </div>
                     </div>
 
-                    {/* Speed / Velocity & Hue Shift Sliders */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      <div className="space-y-1.5 rounded-2xl bg-[#07080F] border border-white/10 p-3">
-                        <div className="flex items-center justify-between text-xs">
-                          <label
-                            htmlFor="gradient-fx-velocity"
-                            className="font-semibold text-slate-300"
-                          >
-                            Speed / Velocity
-                          </label>
-                          <span className="font-mono tabular-nums font-bold text-cyan-300">
-                            {activeVelocity}%
-                          </span>
-                        </div>
-                        <input
-                          id="gradient-fx-velocity"
-                          type="range"
-                          min={20}
-                          max={200}
-                          step={5}
-                          value={activeVelocity}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            setDragVelocity(val);
-                            throttledUpdateLighting({ velocity: val });
-                          }}
-                          onPointerUp={() => {
-                            if (dragVelocity !== null) {
-                              const val = dragVelocity;
-                              setDragVelocity(null);
-                              onUpdateLighting({ velocity: val });
-                            }
-                          }}
-                          onTouchEnd={() => {
-                            if (dragVelocity !== null) {
-                              const val = dragVelocity;
-                              setDragVelocity(null);
-                              onUpdateLighting({ velocity: val });
-                            }
-                          }}
-                          className="w-full console-slider"
-                        />
-                      </div>
-
+                    {/* Hue Shift Slider */}
+                    <div className="pt-1">
                       <div className="space-y-1.5 rounded-2xl bg-[#07080F] border border-white/10 p-3">
                         <div className="flex items-center justify-between text-xs">
                           <label

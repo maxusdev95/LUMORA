@@ -651,24 +651,6 @@ export function LightOutputPreview({
     isRgbHyper ||
     (templatePattern === 'strobe' && flashEnabled && colorBehavior === 'sharp');
 
-  const statusText = blackout
-    ? 'OFF'
-    : isStrobeBoosted
-    ? 'STROBE'
-    : isRgbMode
-    ? rgbMode.toUpperCase()
-    : isGradientMode
-    ? active
-      ? 'GRADIENT'
-      : 'READY'
-    : active
-    ? flashEnabled
-      ? 'LIVE'
-      : 'STEADY'
-    : isFlashing
-    ? 'BEAT'
-    : 'READY';
-
   const getVisualStyle = (): Record<string, string | number> => {
     if (isRgbSmooth) {
       return {
@@ -756,6 +738,29 @@ export function LightOutputPreview({
       };
     }
 
+    if (gradientStyle === 'wave') {
+      const isVert = gradientDirection === 'vertical';
+      const waveShift = Math.sin(directedProgress * Math.PI * 2) * 35;
+      const angleA = isVert ? 160 + waveShift * 0.4 : 65 + waveShift * 0.4;
+      const angleB = isVert ? 200 - waveShift * 0.4 : 115 - waveShift * 0.4;
+      const posA = `${(directedProgress * 100).toFixed(1)}%`;
+      const posB = `${(((1 - directedProgress) % 1) * 100).toFixed(1)}%`;
+      const translucentRamp = ramp.map((c) => {
+        const [r, g, b] = parseHexRgb(c);
+        return `rgba(${r}, ${g}, ${b}, 0.68)`;
+      });
+      const mirroredTranslucent = [
+        ...translucentRamp,
+        ...[...translucentRamp].reverse().slice(1),
+      ].join(', ');
+      return {
+        backgroundImage: `linear-gradient(${angleA.toFixed(1)}deg, ${mirroredTranslucent}), linear-gradient(${angleB.toFixed(1)}deg, ${stopList})`,
+        backgroundSize: '280% 280%, 280% 280%',
+        backgroundPosition: `${posA} ${posB}, ${posB} ${posA}`,
+        opacity,
+      };
+    }
+
     // Default: seamless moving Linear sweep
     const isVertical = gradientDirection === 'vertical';
     return {
@@ -828,7 +833,7 @@ export function LightOutputPreview({
   return (
     <>
       <div
-        className={`relative overflow-hidden rounded-2xl border border-white/15 bg-[#06070B] transition-colors duration-150 ${heightClass}`}
+        className={`relative overflow-hidden rounded-2xl border border-white/15 bg-black transition-colors duration-150 ${heightClass}`}
         style={
           !blackout
             ? { boxShadow: `0 0 28px -8px ${effectiveColor}60` }
@@ -848,46 +853,21 @@ export function LightOutputPreview({
           }}
         />
 
-        <div
-          className={`relative z-10 h-full w-full flex flex-col justify-between ${
-            dockedBar ? 'p-2.5' : 'p-3.5'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <span className="text-[11px] font-mono font-extrabold tracking-wider text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-              {statusText} · {blackout ? '0%' : `${intensity}%`}
-            </span>
-
-            {allowFullscreen && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleFullscreen();
-                }}
-                aria-label="Maximize light preview"
-                className="min-h-[38px] min-w-[38px] rounded-xl bg-black/45 hover:bg-black/70 border border-white/20 text-white inline-flex items-center justify-center transition-colors"
-              >
-                <Maximize2 className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {(label || sublabel) && (
-            <div className="min-w-0">
-              {label && (
-                <p className="text-xs sm:text-sm font-bold text-white truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                  {label}
-                </p>
-              )}
-              {!dockedBar && sublabel && (
-                <p className="text-xs text-slate-200 truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                  {sublabel}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
+        {allowFullscreen && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleFullscreen();
+            }}
+            aria-label="Maximize light preview"
+            className={`absolute z-30 min-h-[38px] min-w-[38px] rounded-xl bg-black/45 hover:bg-black/70 border border-white/20 text-white inline-flex items-center justify-center transition-colors ${
+              dockedBar ? 'top-2.5 right-2.5' : 'top-3.5 right-3.5'
+            }`}
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
+        )}
 
         {onTogglePlay && (
           <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">

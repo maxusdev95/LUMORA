@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  Flashlight,
   Loader2,
   Mic,
   Radio,
@@ -11,6 +10,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import flashlightIcon from '../assets/flashlight-icon.webp';
 import {
   COLOR_PRESETS,
   GROUP_DEFINITIONS,
@@ -175,24 +175,13 @@ export function AudienceScreen({
     }
   };
 
-  const statusHeadline = !isConnected
-    ? connectionState === 'reconnecting'
-      ? 'Reconnecting...'
-      : connectionState === 'connecting'
-      ? 'Connecting...'
-      : statusMessage || 'Offline'
-    : isGroupMuted
-    ? `${groupLabel} Muted`
-    : lighting.status === 'playing'
-    ? lighting.micSyncActive
-      ? 'Mic Sync'
-      : 'Live'
-    : lighting.status === 'blackout'
-    ? 'Blackout'
-    : 'Paused';
-
   return (
-    <div className="min-h-screen flex flex-col bg-[#06060B] text-slate-100">
+    <div
+      className="min-h-screen flex flex-col bg-[#06060B] text-slate-100 transition-[filter] duration-150"
+      style={{
+        filter: `brightness(${(0.2 + 0.8 * (effectiveBrightness / 100)).toFixed(2)})`,
+      }}
+    >
       <header className="sticky top-0 z-40 h-14 border-b border-white/10 bg-[#06060B]/90 backdrop-blur-md">
         <div className="max-w-md mx-auto h-full px-4 flex items-center justify-between gap-3">
           <button
@@ -277,25 +266,8 @@ export function AudienceScreen({
             </div>
           )}
 
-          {/* Docked Synced Light Preview (with Fullscreen Maximize Toggle) */}
-          <section className="sticky top-14 z-30 -mx-4 px-4 pt-1 pb-2.5 bg-[#06060B]/95 backdrop-blur-md border-b border-white/10 space-y-2">
-            <div className="flex items-center justify-between gap-2 px-0.5">
-              <span
-                className={`text-xs font-mono font-bold uppercase tracking-wider ${
-                  effectiveActive
-                    ? 'text-cyan-300'
-                    : effectiveBlackout
-                    ? 'text-rose-400'
-                    : 'text-amber-300'
-                }`}
-              >
-                {statusHeadline}
-              </span>
-              <span className="text-xs font-mono tabular-nums text-slate-400">
-                {selectedTemplate.name} · {lighting.rhythm}
-              </span>
-            </div>
-
+          {/* Docked Synced Light Preview (no text, with Fullscreen Maximize Toggle) */}
+          <section className="sticky top-14 z-30 -mx-4 px-4 pt-1 pb-2.5 bg-[#06060B]/95 backdrop-blur-md border-b border-white/10">
             <LightOutputPreview
               active={effectiveActive}
               reactiveOnly={lighting.micSyncActive}
@@ -323,11 +295,6 @@ export function AudienceScreen({
               tall
               allowFullscreen
               onLitChange={setLightLit}
-              label={
-                lighting.lightCategory === 'rgb'
-                  ? `RGB · ${(lighting.rgbMode ?? 'flashy').toUpperCase()}`
-                  : undefined
-              }
             />
           </section>
 
@@ -383,16 +350,21 @@ export function AudienceScreen({
         >
           <div className="flex items-center gap-3.5 text-left min-w-0">
             <div
-              className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+              className={`w-11 h-11 rounded-xl overflow-hidden border flex items-center justify-center shrink-0 ${
                 torchArmed && hostTorchAllowed
-                  ? 'bg-slate-950/15 text-slate-950'
-                  : 'bg-white/5 text-slate-400'
+                  ? 'border-slate-950/30 bg-[#06060B]'
+                  : 'border-white/15 bg-[#06060B]'
               }`}
             >
               {torchStatus === 'requesting' ? (
-                <Loader2 className="w-6 h-6 animate-spin" />
+                <Loader2 className="w-6 h-6 animate-spin text-cyan-300" />
               ) : (
-                <Flashlight className="w-6 h-6" />
+                <img
+                  src={flashlightIcon}
+                  alt="Camera Flashlight"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               )}
             </div>
             <div className="min-w-0">
