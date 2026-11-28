@@ -4,6 +4,33 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
+if (typeof document !== 'undefined') {
+  const blockZoom = (event: Event) => {
+    event.preventDefault();
+  };
+  document.addEventListener('gesturestart', blockZoom, { passive: false });
+  document.addEventListener('gesturechange', blockZoom, { passive: false });
+  document.addEventListener('gestureend', blockZoom, { passive: false });
+  document.addEventListener(
+    'touchmove',
+    (event) => {
+      if (event.touches.length > 1) {
+        event.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+  document.addEventListener(
+    'wheel',
+    (event) => {
+      if (event.ctrlKey) {
+        event.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+}
+
 try {
   registerSW({
     immediate: true,

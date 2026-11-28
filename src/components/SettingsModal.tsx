@@ -140,7 +140,7 @@ export function SettingsModal({
       setServerInput('');
       setServerStatus({
         ok: true,
-        message: 'Cleared custom server URL (using current app origin).',
+        message: 'Cleared custom URL.',
       });
       return;
     }
@@ -154,7 +154,7 @@ export function SettingsModal({
       setServerInput(normalized);
       setServerStatus({
         ok: true,
-        message: `Connected (${result.version || 'OK'}) — ready to sync.`,
+        message: `Connected (${result.version || 'OK'})`,
       });
     } else {
       setServerStatus({
@@ -174,38 +174,33 @@ export function SettingsModal({
       aria-modal="true"
       aria-labelledby="settings-title"
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#11131A] border border-white/15 p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto">
-        <div className="w-10 h-1 rounded-full bg-white/20 mx-auto sm:hidden" />
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#10121B] border border-white/15 px-3.5 pt-2.5 pb-4 sm:p-4 space-y-2.5 max-h-[88dvh] overflow-y-auto pb-safe">
+        <div className="w-9 h-1 rounded-full bg-white/20 mx-auto sm:hidden" />
 
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2
-              id="settings-title"
-              className="font-display text-xl font-semibold text-white"
-            >
-              Console Settings
-            </h2>
-            <p className="text-sm text-slate-400 mt-0.5">
-              Permissions, display preferences, and sync server.
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-3">
+          <h2
+            id="settings-title"
+            className="font-display text-base font-semibold text-white"
+          >
+            Console Settings
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Settings"
-            className="min-h-[44px] min-w-[44px] rounded-xl bg-[#181B24] hover:bg-[#202430] text-slate-300 flex items-center justify-center transition-colors"
+            className="min-h-[38px] min-w-[38px] rounded-xl bg-[#181B24] hover:bg-[#202430] text-slate-300 flex items-center justify-center transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Device Permissions Section */}
-        <div className="rounded-xl border border-white/10 bg-[#0C0E13] p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0" />
-              <span className="text-xs font-semibold text-white">
-                Device Permissions
+        <div className="rounded-xl border border-white/10 bg-[#0C0E13] p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="text-[11px] font-semibold text-slate-200">
+                Permissions
               </span>
             </div>
             {perms && !perms.secureContext && (
@@ -215,21 +210,17 @@ export function SettingsModal({
             )}
           </div>
 
-          <div className="space-y-2">
-            {/* Microphone Permission */}
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-3 py-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Mic className="w-4 h-4 text-fuchsia-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white">Microphone</p>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    Live beat detection
-                  </p>
-                </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-2.5 py-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Mic className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                <span className="text-xs font-medium text-white truncate">
+                  Microphone
+                </span>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <span
-                  className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border ${permissionBadgeStyle(
+                  className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${permissionBadgeStyle(
                     perms?.microphone ?? 'prompt'
                   )}`}
                 >
@@ -239,7 +230,7 @@ export function SettingsModal({
                   type="button"
                   onClick={() => void handleRequestMic()}
                   disabled={requestingMic}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#161926] hover:bg-[#1E2334] border border-white/15 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 disabled:opacity-60"
+                  className="min-h-[28px] px-2 rounded-md bg-[#161926] hover:bg-[#1E2334] border border-white/15 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 disabled:opacity-60"
                 >
                   {requestingMic ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -252,22 +243,16 @@ export function SettingsModal({
               </div>
             </div>
 
-            {/* Camera / Flashlight LED Permission */}
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-3 py-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Camera className="w-4 h-4 text-cyan-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white">
-                    Camera &amp; LED
-                  </p>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    Rear flashlight strobe
-                  </p>
-                </div>
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-2.5 py-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Camera className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span className="text-xs font-medium text-white truncate">
+                  Camera &amp; LED
+                </span>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <span
-                  className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border ${permissionBadgeStyle(
+                  className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${permissionBadgeStyle(
                     perms?.camera ?? 'prompt'
                   )}`}
                 >
@@ -277,7 +262,7 @@ export function SettingsModal({
                   type="button"
                   onClick={() => void handleRequestCamera()}
                   disabled={requestingCam}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#161926] hover:bg-[#1E2334] border border-white/15 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 disabled:opacity-60"
+                  className="min-h-[28px] px-2 rounded-md bg-[#161926] hover:bg-[#1E2334] border border-white/15 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 disabled:opacity-60"
                 >
                   {requestingCam ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -290,21 +275,15 @@ export function SettingsModal({
               </div>
             </div>
 
-            {/* Screen Wake Lock Status */}
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-3 py-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white">
-                    Screen Wake Lock
-                  </p>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    Prevents screen sleep during shows
-                  </p>
-                </div>
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-2.5 py-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="text-xs font-medium text-white truncate">
+                  Wake Lock
+                </span>
               </div>
               <span
-                className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border shrink-0 ${permissionBadgeStyle(
+                className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${permissionBadgeStyle(
                   perms?.wakeLock ?? 'unsupported'
                 )}`}
               >
@@ -314,14 +293,14 @@ export function SettingsModal({
           </div>
 
           {permFeedback && (
-            <p className="text-[11px] text-cyan-200 leading-snug">
+            <p className="text-[11px] text-cyan-200 leading-snug px-0.5">
               {permFeedback}
             </p>
           )}
 
           {perms?.insideIframe && (
-            <div className="pt-1 flex items-center justify-between gap-2 text-[11px] text-amber-300/90">
-              <span>Running inside preview frame.</span>
+            <div className="pt-0.5 px-0.5 flex items-center justify-between gap-2 text-[11px] text-amber-300/90">
+              <span>Preview frame</span>
               <a
                 href={standaloneUrl}
                 target="_blank"
@@ -336,11 +315,11 @@ export function SettingsModal({
         </div>
 
         {/* Default Output Hardware */}
-        <div className="space-y-2.5">
-          <span className="text-xs font-medium text-slate-300">
+        <div className="rounded-xl border border-white/10 bg-[#0C0E13] p-2.5 space-y-1.5">
+          <span className="block text-[11px] font-semibold text-slate-300 px-0.5">
             Default Light Output
           </span>
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#090A0E] border border-white/10">
+          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#08090E] border border-white/10">
             {OUTPUT_OPTIONS.map((option) => {
               const active = settings.defaultOutputTarget === option.value;
               return (
@@ -353,7 +332,7 @@ export function SettingsModal({
                       defaultOutputTarget: option.value,
                     })
                   }
-                  className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`min-h-[34px] px-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-cyan-500 text-slate-950'
                       : 'text-slate-400 hover:text-white'
@@ -371,22 +350,19 @@ export function SettingsModal({
           <button
             type="button"
             onClick={() => toggleField('keepScreenAwake')}
-            className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-4 text-left hover:bg-[#141720] transition-colors"
+            className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-[#141720] transition-colors"
           >
-            <div>
-              <p className="text-sm font-medium text-white">Keep Screen Awake</p>
-              <p className="text-xs text-slate-400">
-                Prevent dimming during active shows
-              </p>
-            </div>
+            <span className="text-xs font-medium text-white">
+              Keep Screen Awake
+            </span>
             <span
-              className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+              className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 ${
                 settings.keepScreenAwake ? 'bg-cyan-500' : 'bg-slate-700'
               }`}
             >
               <span
-                className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                  settings.keepScreenAwake ? 'translate-x-5' : 'translate-x-0'
+                className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                  settings.keepScreenAwake ? 'translate-x-4' : 'translate-x-0'
                 }`}
               />
             </span>
@@ -395,24 +371,19 @@ export function SettingsModal({
           <button
             type="button"
             onClick={() => toggleField('hapticBeatFeedback')}
-            className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-4 text-left hover:bg-[#141720] transition-colors"
+            className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-[#141720] transition-colors"
           >
-            <div>
-              <p className="text-sm font-medium text-white">
-                Haptic Beat Feedback
-              </p>
-              <p className="text-xs text-slate-400">
-                Subtle pulse on tempo taps and cues
-              </p>
-            </div>
+            <span className="text-xs font-medium text-white">
+              Haptic Beat Feedback
+            </span>
             <span
-              className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+              className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 ${
                 settings.hapticBeatFeedback ? 'bg-cyan-500' : 'bg-slate-700'
               }`}
             >
               <span
-                className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                  settings.hapticBeatFeedback ? 'translate-x-5' : 'translate-x-0'
+                className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                  settings.hapticBeatFeedback ? 'translate-x-4' : 'translate-x-0'
                 }`}
               />
             </span>
@@ -421,46 +392,36 @@ export function SettingsModal({
           <button
             type="button"
             onClick={() => toggleField('highContrastLabels')}
-            className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-4 text-left hover:bg-[#141720] transition-colors"
+            className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-[#141720] transition-colors"
           >
-            <div>
-              <p className="text-sm font-medium text-white">
-                High-Contrast Console Labels
-              </p>
-              <p className="text-xs text-slate-400">
-                Boost readability in dark venues
-              </p>
-            </div>
+            <span className="text-xs font-medium text-white">
+              High-Contrast Labels
+            </span>
             <span
-              className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+              className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 ${
                 settings.highContrastLabels ? 'bg-cyan-500' : 'bg-slate-700'
               }`}
             >
               <span
-                className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                  settings.highContrastLabels ? 'translate-x-5' : 'translate-x-0'
+                className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                  settings.highContrastLabels ? 'translate-x-4' : 'translate-x-0'
                 }`}
               />
             </span>
           </button>
         </div>
 
-        {/* Optional Remote Sync Server URL (for GitHub Pages / static hosting) */}
-        <div className="rounded-xl border border-white/10 bg-[#0C0E13] p-4 space-y-2.5">
-          <div className="flex items-center gap-2">
-            <Globe className="w-4 h-4 text-cyan-400 shrink-0" />
+        {/* Optional Remote Sync Server URL */}
+        <div className="rounded-xl border border-white/10 bg-[#0C0E13] p-2.5 space-y-1.5">
+          <div className="flex items-center gap-1.5 px-0.5">
+            <Globe className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <label
               htmlFor="sync-server-url"
-              className="text-xs font-semibold text-white"
+              className="text-[11px] font-semibold text-slate-200"
             >
-              Sync Server URL (Optional for GitHub Pages)
+              Custom Sync Server (Optional)
             </label>
           </div>
-          <p className="text-[11px] text-slate-400 leading-snug">
-            Leave blank when hosted directly on your Node server. If opening via
-            GitHub Pages, enter your Render/Node server URL to enable Host &amp;
-            Guest sync.
-          </p>
           <div className="flex items-center gap-2">
             <input
               id="sync-server-url"
@@ -468,13 +429,13 @@ export function SettingsModal({
               value={serverInput}
               onChange={(e) => setServerInput(e.target.value)}
               placeholder="https://your-service.onrender.com"
-              className="flex-1 min-w-0 min-h-[40px] px-3 rounded-lg bg-[#090A0E] border border-white/15 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-400"
+              className="flex-1 min-w-0 min-h-[38px] px-2.5 rounded-lg bg-[#090A0E] border border-white/15 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-400"
             />
             <button
               type="button"
               onClick={() => void handleSaveServerUrl()}
               disabled={testingServer}
-              className="min-h-[40px] px-3.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+              className="min-h-[38px] px-3 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
             >
               {testingServer ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -497,45 +458,43 @@ export function SettingsModal({
           )}
         </div>
 
-        {/* Version Notes & Development Log Entry */}
+        {/* Version Notes Row */}
         <button
           type="button"
           onClick={onOpenVersionNotes}
-          className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-white/10 bg-[#0C0E13] hover:bg-[#151822] flex items-center justify-between gap-3 text-left transition-colors"
+          className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-white/10 bg-[#0C0E13] hover:bg-[#151822] flex items-center justify-between gap-3 text-left transition-colors"
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center shrink-0">
-              <FileText className="w-4 h-4 text-cyan-400" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-white truncate">
-                Version Notes & Development Log
-              </p>
-              <p className="text-xs text-slate-400 truncate">
-                Current: {VERSION_NOTES[0]?.version ?? 'v0.3.16'} · View changelog & copy report
-              </p>
-            </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <FileText className="w-4 h-4 text-cyan-400 shrink-0" />
+            <span className="text-xs font-medium text-white truncate">
+              Version Notes
+            </span>
           </div>
-          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[11px] font-mono text-slate-400">
+              {VERSION_NOTES[0]?.version ?? 'v0.3.19'}
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </div>
         </button>
 
-        {/* Install App & Reset / Done */}
-        <div className="flex items-center justify-between gap-2 pt-1">
+        {/* Bottom Actions */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
           <button
             type="button"
             onClick={onResetDefaults}
-            className="min-h-[44px] px-3.5 rounded-xl border border-white/10 bg-[#171A24] hover:bg-[#1E2230] text-slate-300 text-xs font-medium inline-flex items-center gap-2 transition-colors"
+            className="min-h-[40px] px-3 rounded-xl border border-white/10 bg-[#171A24] hover:bg-[#1E2230] text-slate-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset</span>
           </button>
 
           <div className="flex items-center gap-2">
-            <PWAInstallButton />
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-semibold transition-colors"
+              className="min-h-[40px] px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-colors"
             >
               Done
             </button>

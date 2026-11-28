@@ -2,6 +2,57 @@ import { VersionNote } from '../types/lumora';
 
 export const VERSION_NOTES: VersionNote[] = [
   {
+    version: 'v0.3.19',
+    date: '2026-11-28',
+    title: 'Pinch-Zoom Lock, Camera QR Scanner, Compact Settings & LUMORA Home Icon',
+    status: 'Release Complete',
+    summary:
+      'Locked pinch-to-zoom and input focus zoom across mobile browsers, compacted Settings, redesigned Join Party with an integrated camera QR scanner, added a custom main menu stage background, and set the PWA/Home Screen title strictly to LUMORA.',
+    completedFeatures: [
+      'Pinch-to-zoom & iOS keyboard focus-zoom lock across viewport, CSS (16px inputs), and multi-touch/gesture handlers',
+      'Integrated camera QR scanner in Join Party (jsQR) supporting host ?join= links and raw room codes alongside redesigned compact Join UI',
+      'Compacted Console Settings modal and added dark stage-beam main menu background',
+      'Normalized <title>, og:title, apple-mobile-web-app-title, manifest name/short_name, and apple-touch-icon links strictly to LUMORA',
+    ],
+    partiallyImplemented: [
+      'Hardware LED torch control works on Android Chrome over HTTPS; Apple iOS Safari/WebKit restricts web camera LED flash access platform-wide',
+    ],
+    simulatedPlaceholders: [],
+    knownIssues: [],
+    testsPerformed: [
+      'npm run lint (tsc --noEmit), npm run build (vite build), and headless mobile browser verification — Verified',
+    ],
+    nextObjectives: [
+      'Push to GitHub Pages, delete any cached Home Screen shortcut, and re-add LUMORA',
+    ],
+  },
+  {
+    version: 'v0.3.18',
+    date: '2026-11-28',
+    title: 'Serverless Multi-Device Party Relay & Zero-Config GitHub Pages Hosting',
+    status: 'Serverless Relay & Build Complete',
+    summary:
+      'Added automatic Serverless WSS Relay Mode (MQTT 3.1.1 over TLS WebSockets) so Host Party, QR scanning, Join Party, participant management, and real-time beat/color/LED sync work directly on static GitHub Pages deployments without requiring a separate Node server.',
+    completedFeatures: [
+      'Built-in Serverless WSS Relay (src/services/serverlessRelay.ts): pure-TypeScript MQTT 3.1.1 over WSS client with multi-broker fallback (emqx.io + mosquitto.org)',
+      'Auto-detected transport in sessionApi.ts & App.tsx: uses Node /api + /ws when available (localhost, Render, or configured Sync Server URL) and seamlessly switches to Serverless Relay Mode on GitHub Pages or static hosts',
+      'Full Host & Guest support in Relay Mode: room validation (?join=...&mode=relay), sequential Guest naming, group assignment, kick, beat broadcast, and live lighting/LED sync',
+    ],
+    partiallyImplemented: [
+      'Hardware LED torch control works on Android Chrome over HTTPS; Apple iOS Safari/WebKit restricts web camera LED flash access platform-wide',
+    ],
+    simulatedPlaceholders: [],
+    knownIssues: [
+      'Serverless Relay Mode relies on public WSS relay connectivity while the Host tab remains open in the foreground',
+    ],
+    testsPerformed: [
+      'npm run lint (tsc --noEmit) and npm run build (vite build) — Verified',
+    ],
+    nextObjectives: [
+      'Test live multi-phone QR scanning and beat sync directly from GitHub Pages',
+    ],
+  },
+  {
     version: 'v0.3.17',
     date: '2026-11-28',
     title: 'Home Screen PWA Reliability, Compact UI Overhaul & Smooth Mobile Full-Screen',

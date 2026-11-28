@@ -15,7 +15,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         manifest: {
           id: './',
-          name: 'LUMORA — Wireless Crowd-Lighting',
+          name: 'LUMORA',
           short_name: 'LUMORA',
           description:
             'Wireless crowd-lighting console and smartphone light synchronization.',
@@ -26,6 +26,12 @@ export default defineConfig(() => {
           start_url: './',
           scope: './',
           icons: [
+            {
+              src: 'apple-touch-icon.png',
+              sizes: '180x180',
+              type: 'image/png',
+              purpose: 'any',
+            },
             {
               src: 'pwa-192x192.png',
               sizes: '192x192',
@@ -50,8 +56,8 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,html,png,webp,woff2}'],
-          globIgnores: ['assets/aistudio/**', 'src/assets/**', 'pwa-*.png'],
+          globPatterns: ['**/*.{js,css,html,png,webp,jpg,woff2}'],
+          globIgnores: ['assets/aistudio/**', 'src/assets/**'],
           ignoreURLParametersMatching: [/.*/],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/ws/],

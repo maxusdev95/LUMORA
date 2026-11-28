@@ -1,6 +1,38 @@
-import type { LightingSyncState, LiveSessionSummary } from '../types/lumora';
+import type {
+  LightingSyncState,
+  LiveSessionSummary,
+  PlaybackStatus,
+  RhythmDivision,
+} from '../types/lumora';
+import {
+  fetchRelaySessionSummary,
+  generateRelayCredentials,
+} from './serverlessRelay';
+
+export type SessionTransport = 'server' | 'relay';
 
 const BACKEND_URL_STORAGE_KEY = 'lumora_backend_url_v1';
+let activeSessionTransport: SessionTransport = 'server';
+
+export function setActiveSessionTransport(transport: SessionTransport): void {
+  activeSessionTransport = transport;
+}
+
+export function getActiveSessionTransport(): SessionTransport {
+  return activeSessionTransport;
+}
+
+export function isStaticHostingEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return (
+    host.endsWith('.github.io') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.vercel.app') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.gitlab.io')
+  );
+}
 
 export function normalizeBackendUrl(raw: string): string {
   const trimmed = raw.trim();
@@ -84,6 +116,11 @@ async function parseJsonOrThrow(response: Response, fallbackMsg: string) {
   return data;
 }
 
+export function shouldUseRelayMode(): boolean {
+  if (getBackendBaseUrl()) return false;
+  return activeSessionTransport === 'relay' || isStaticHostingEnvironment();
+}
+
 export function buildJoinUrl(
   sessionId: string,
   preferredBaseUrl?: string | null
@@ -98,6 +135,8 @@ export function buildJoinUrl(
   params.set('join', sessionId);
   if (backendOverride) {
     params.set('server', backendOverride);
+  } else if (shouldUseRelayMode()) {
+    params.set('mode', 'relay');
   }
   if (!base) {
     return `/?${params.toString()}`;
@@ -108,11 +147,7 @@ export function buildJoinUrl(
 export async function fetchPublicConfig(): Promise<{
   publicAppUrl: string | null;
 }> {
-  if (
-    typeof window !== 'undefined' &&
-    window.location.hostname.endsWith('.github.io') &&
-    !getBackendBaseUrl()
-  ) {
+  if (shouldUseRelayMode()) {
     return { publicAppUrl: null };
   }
   try {
@@ -196,6 +231,49 @@ export function getWebSocketUrl(): string {
   return `${protocol}//${window.location.host}/ws`;
 }
 
+function buildRelayInitialLighting(initial: {
+  showName: string;
+  venue: string;
+  templateId: string;
+  colorId: string;
+  customHex: string;
+  bpm: number;
+  rhythm: string;
+  flashDurationMs: number;
+  intensity: number;
+}): LightingSyncState {
+  const now = Date.now();
+  return {
+    showName: initial.showName.trim() || 'Party Sync',
+    venue: initial.venue.trim() || 'Main Room',
+    status: 'playing' as PlaybackStatus,
+    lightCategory: 'color',
+    rgbMode: 'flashy',
+    templateId: initial.templateId,
+    colorId: initial.colorId,
+    customHex: initial.customHex,
+    colorBehavior: 'sharp',
+    velocity: 100,
+    hueShift: 0,
+    bpm: initial.bpm,
+    rhythm: (initial.rhythm || '1') as RhythmDivision,
+    flashDurationMs: initial.flashDurationMs,
+    flashEnabled: true,
+    intensity: initial.intensity,
+    guestBrightness: 100,
+    torchEnabled: false,
+    strobeBoost: 0,
+    syncEpoch: now,
+    gradientStyle: 'linear',
+    gradientDirection: 'forward',
+    gradientBehavior: 'glide',
+    gradientColors: ['#06B6D4', '#8B5CF6', '#EC4899'],
+    micSyncActive: false,
+    mutedGroups: [],
+    updatedAt: now,
+  };
+}
+
 export async function createServerSession(initial: {
   showName: string;
   venue: string;
@@ -210,31 +288,94 @@ export async function createServerSession(initial: {
   sessionId: string;
   masterToken: string;
   lighting: LightingSyncState;
+  transport: SessionTransport;
 }> {
-  const response = await fetch(apiUrl('/api/sessions'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(initial),
-  });
+  const explicitBackend = getBackendBaseUrl();
 
-  return parseJsonOrThrow(response, 'Failed to create lighting session.');
+  if (!explicitBackend && isStaticHostingEnvironment()) {
+    const creds = generateRelayCredentials();
+    setActiveSessionTransport('relay');
+    return {
+      ...creds,
+      lighting: buildRelayInitialLighting(initial),
+      transport: 'relay',
+    };
+  }
+
+  try {
+    const response = await fetch(apiUrl('/api/sessions'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(initial),
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!explicitBackend && !contentType.includes('application/json')) {
+      const creds = generateRelayCredentials();
+      setActiveSessionTransport('relay');
+      return {
+        ...creds,
+        lighting: buildRelayInitialLighting(initial),
+        transport: 'relay',
+      };
+    }
+
+    const data = await parseJsonOrThrow(
+      response,
+      'Failed to create lighting session.'
+    );
+    setActiveSessionTransport('server');
+    return { ...data, transport: 'server' };
+  } catch (err) {
+    if (!explicitBackend) {
+      const creds = generateRelayCredentials();
+      setActiveSessionTransport('relay');
+      return {
+        ...creds,
+        lighting: buildRelayInitialLighting(initial),
+        transport: 'relay',
+      };
+    }
+    throw err;
+  }
 }
 
 export async function fetchLiveSessions(): Promise<LiveSessionSummary[]> {
-  const response = await fetch(apiUrl('/api/sessions'));
-  const data = await parseJsonOrThrow(
-    response,
-    'Could not load active sessions.'
-  );
-  return Array.isArray(data.sessions) ? data.sessions : [];
+  if (shouldUseRelayMode()) {
+    return [];
+  }
+  try {
+    const response = await fetch(apiUrl('/api/sessions'));
+    const contentType = response.headers.get('content-type') || '';
+    if (!getBackendBaseUrl() && !contentType.includes('application/json')) {
+      return [];
+    }
+    const data = await parseJsonOrThrow(
+      response,
+      'Could not load active sessions.'
+    );
+    return Array.isArray(data.sessions) ? data.sessions : [];
+  } catch {
+    if (!getBackendBaseUrl()) return [];
+    return [];
+  }
 }
 
 export async function fetchSessionSummary(
   sessionId: string
 ): Promise<LiveSessionSummary> {
+  if (shouldUseRelayMode()) {
+    return fetchRelaySessionSummary(sessionId);
+  }
+
   const response = await fetch(
     apiUrl(`/api/sessions/${encodeURIComponent(sessionId.trim().toUpperCase())}`)
   );
+  const contentType = response.headers.get('content-type') || '';
+  if (!getBackendBaseUrl() && !contentType.includes('application/json')) {
+    setActiveSessionTransport('relay');
+    return fetchRelaySessionSummary(sessionId);
+  }
   const data = await parseJsonOrThrow(
     response,
     'Session not found or already closed.'

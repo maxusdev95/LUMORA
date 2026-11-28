@@ -1,5 +1,6 @@
 import { Settings } from 'lucide-react';
 import hostConsoleIcon from '../assets/host-console-icon.webp';
+import mainMenuBg from '../assets/images/main_menu_bg_1795885106043.jpg';
 import joinPartyIcon from '../assets/join-party-icon.webp';
 import { OperatingMode } from '../types/lumora';
 import { LumoraLogo } from './LumoraLogo';
@@ -17,8 +18,21 @@ export function HomeScreen({
   onOpenSettings,
 }: HomeScreenProps) {
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe">
-      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
+    <div className="relative min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe overflow-x-hidden">
+      <div
+        className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden bg-[#06060B]"
+        aria-hidden="true"
+      >
+        <img
+          src={mainMenuBg}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-center opacity-75"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#06060B]/70 via-[#06060B]/45 to-[#06060B]/90" />
+      </div>
+
+      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/80 backdrop-blur-md">
         <div className="max-w-4xl mx-auto h-full px-4 flex items-center justify-between gap-3">
           <LumoraLogo size="sm" />
           <div className="flex items-center gap-2 shrink-0">
@@ -27,7 +41,7 @@ export function HomeScreen({
               type="button"
               onClick={onOpenSettings}
               aria-label="Settings"
-              className="min-h-[40px] min-w-[40px] rounded-xl border border-white/12 bg-[#10121C] hover:bg-[#171A29] text-slate-200 inline-flex items-center justify-center transition-colors"
+              className="min-h-[40px] min-w-[40px] rounded-xl border border-white/12 bg-[#10121C]/90 hover:bg-[#171A29] text-slate-200 inline-flex items-center justify-center transition-colors"
             >
               <Settings className="w-4 h-4 text-cyan-400" />
             </button>
@@ -35,8 +49,8 @@ export function HomeScreen({
         </div>
       </header>
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-4 sm:py-8 flex flex-col justify-center">
-        <section className="rounded-2xl sm:rounded-3xl bg-[#0D0F18] border border-white/10 p-4 sm:p-8 space-y-5">
+      <main className="relative z-10 flex-1 max-w-4xl w-full mx-auto px-4 py-4 sm:py-8 flex flex-col justify-center">
+        <section className="rounded-2xl sm:rounded-3xl bg-[#0B0D16]/85 backdrop-blur-md border border-white/12 shadow-2xl shadow-black/60 p-4 sm:p-8 space-y-5">
           {/* Compact Hero Strip */}
           <div className="flex items-center justify-between gap-4 pb-4 border-b border-white/10">
             <div className="min-w-0">
