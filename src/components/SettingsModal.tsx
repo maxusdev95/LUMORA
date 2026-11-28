@@ -1,20 +1,33 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  Camera,
   CheckCircle2,
   ChevronRight,
+  ExternalLink,
   FileText,
   Globe,
   Loader2,
+  Mic,
   RotateCcw,
+  ShieldCheck,
+  Smartphone,
   X,
 } from 'lucide-react';
 import { VERSION_NOTES } from '../data/versionNotes';
+import {
+  AppPermissionsSnapshot,
+  BrowserPermissionState,
+  checkAppPermissions,
+  requestCameraTorchPermission,
+  requestMicrophonePermission,
+} from '../hardware/permissions';
 import {
   getSavedBackendUrl,
   setSavedBackendUrl,
   testBackendConnection,
 } from '../services/sessionApi';
 import { AppSettings, OutputTarget } from '../types/lumora';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -31,6 +44,35 @@ const OUTPUT_OPTIONS: { value: OutputTarget; label: string }[] = [
   { value: 'both', label: 'Both' },
 ];
 
+function permissionBadgeStyle(state: BrowserPermissionState | 'supported') {
+  if (state === 'granted' || state === 'supported') {
+    return 'text-emerald-300 border-emerald-500/35 bg-emerald-500/15';
+  }
+  if (state === 'denied') {
+    return 'text-rose-300 border-rose-500/35 bg-rose-500/15';
+  }
+  if (state === 'unsupported') {
+    return 'text-slate-400 border-white/15 bg-white/5';
+  }
+  return 'text-amber-300 border-amber-400/35 bg-amber-500/15';
+}
+
+function permissionLabel(state: BrowserPermissionState | 'supported'): string {
+  switch (state) {
+    case 'granted':
+      return 'Allowed';
+    case 'supported':
+      return 'Ready';
+    case 'denied':
+      return 'Blocked';
+    case 'unsupported':
+      return 'Unavailable';
+    case 'prompt':
+    default:
+      return 'Ask';
+  }
+}
+
 export function SettingsModal({
   isOpen,
   settings,
@@ -46,6 +88,22 @@ export function SettingsModal({
     message: string;
   } | null>(null);
 
+  const [perms, setPerms] = useState<AppPermissionsSnapshot | null>(null);
+  const [requestingMic, setRequestingMic] = useState(false);
+  const [requestingCam, setRequestingCam] = useState(false);
+  const [permFeedback, setPermFeedback] = useState('');
+
+  const refreshPermissions = useCallback(async () => {
+    const snapshot = await checkAppPermissions();
+    setPerms(snapshot);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setPermFeedback('');
+    void refreshPermissions();
+  }, [isOpen, refreshPermissions]);
+
   if (!isOpen) return null;
 
   const toggleField = (
@@ -55,6 +113,24 @@ export function SettingsModal({
       ...settings,
       [key]: !settings[key],
     });
+  };
+
+  const handleRequestMic = async () => {
+    setRequestingMic(true);
+    setPermFeedback('');
+    const res = await requestMicrophonePermission();
+    setRequestingMic(false);
+    setPermFeedback(res.message);
+    await refreshPermissions();
+  };
+
+  const handleRequestCamera = async () => {
+    setRequestingCam(true);
+    setPermFeedback('');
+    const res = await requestCameraTorchPermission();
+    setRequestingCam(false);
+    setPermFeedback(res.message);
+    await refreshPermissions();
   };
 
   const handleSaveServerUrl = async () => {
@@ -88,6 +164,9 @@ export function SettingsModal({
     }
   };
 
+  const standaloneUrl =
+    typeof window !== 'undefined' ? window.location.href : '';
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
@@ -95,7 +174,7 @@ export function SettingsModal({
       aria-modal="true"
       aria-labelledby="settings-title"
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#11131A] border border-white/15 p-5 sm:p-6 space-y-6 max-h-[90vh] overflow-y-auto">
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#11131A] border border-white/15 p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto">
         <div className="w-10 h-1 rounded-full bg-white/20 mx-auto sm:hidden" />
 
         <div className="flex items-center justify-between gap-4">
@@ -107,7 +186,7 @@ export function SettingsModal({
               Console Settings
             </h2>
             <p className="text-sm text-slate-400 mt-0.5">
-              Display preferences, output defaults, and sync server.
+              Permissions, display preferences, and sync server.
             </p>
           </div>
           <button
@@ -118,6 +197,142 @@ export function SettingsModal({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Device Permissions Section */}
+        <div className="rounded-xl border border-white/10 bg-[#0C0E13] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span className="text-xs font-semibold text-white">
+                Device Permissions
+              </span>
+            </div>
+            {perms && !perms.secureContext && (
+              <span className="text-[10px] font-mono text-rose-300">
+                HTTPS required
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            {/* Microphone Permission */}
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-3 py-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Mic className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white">Microphone</p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Live beat detection
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border ${permissionBadgeStyle(
+                    perms?.microphone ?? 'prompt'
+                  )}`}
+                >
+                  {permissionLabel(perms?.microphone ?? 'prompt')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRequestMic()}
+                  disabled={requestingMic}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-[#161926] hover:bg-[#1E2334] border border-white/15 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 disabled:opacity-60"
+                >
+                  {requestingMic ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : perms?.microphone === 'granted' ? (
+                    'Test'
+                  ) : (
+                    'Allow'
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Camera / Flashlight LED Permission */}
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-3 py-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Camera className="w-4 h-4 text-cyan-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white">
+                    Camera &amp; LED
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Rear flashlight strobe
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border ${permissionBadgeStyle(
+                    perms?.camera ?? 'prompt'
+                  )}`}
+                >
+                  {permissionLabel(perms?.camera ?? 'prompt')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRequestCamera()}
+                  disabled={requestingCam}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-[#161926] hover:bg-[#1E2334] border border-white/15 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 disabled:opacity-60"
+                >
+                  {requestingCam ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : perms?.camera === 'granted' ? (
+                    'Test'
+                  ) : (
+                    'Allow'
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Screen Wake Lock Status */}
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090A0E] border border-white/10 px-3 py-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white">
+                    Screen Wake Lock
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Prevents screen sleep during shows
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border shrink-0 ${permissionBadgeStyle(
+                  perms?.wakeLock ?? 'unsupported'
+                )}`}
+              >
+                {permissionLabel(perms?.wakeLock ?? 'unsupported')}
+              </span>
+            </div>
+          </div>
+
+          {permFeedback && (
+            <p className="text-[11px] text-cyan-200 leading-snug">
+              {permFeedback}
+            </p>
+          )}
+
+          {perms?.insideIframe && (
+            <div className="pt-1 flex items-center justify-between gap-2 text-[11px] text-amber-300/90">
+              <span>Running inside preview frame.</span>
+              <a
+                href={standaloneUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:underline shrink-0"
+              >
+                <span>Open Standalone</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          )}
         </div>
 
         {/* Default Output Hardware */}
@@ -297,31 +512,34 @@ export function SettingsModal({
                 Version Notes & Development Log
               </p>
               <p className="text-xs text-slate-400 truncate">
-                Current: {VERSION_NOTES[0]?.version ?? 'v0.3.2'} · View changelog & copy report
+                Current: {VERSION_NOTES[0]?.version ?? 'v0.3.16'} · View changelog & copy report
               </p>
             </div>
           </div>
           <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
         </button>
 
-        {/* Reset & Done */}
-        <div className="flex items-center justify-between gap-3 pt-1">
+        {/* Install App & Reset / Done */}
+        <div className="flex items-center justify-between gap-2 pt-1">
           <button
             type="button"
             onClick={onResetDefaults}
-            className="min-h-[44px] px-4 rounded-xl border border-white/10 bg-[#171A24] hover:bg-[#1E2230] text-slate-300 text-xs font-medium inline-flex items-center gap-2 transition-colors"
+            className="min-h-[44px] px-3.5 rounded-xl border border-white/10 bg-[#171A24] hover:bg-[#1E2230] text-slate-300 text-xs font-medium inline-flex items-center gap-2 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Defaults</span>
+            <span>Reset</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-semibold transition-colors"
-          >
-            Done
-          </button>
+          <div className="flex items-center gap-2">
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-semibold transition-colors"
+            >
+              Done
+            </button>
+          </div>
         </div>
       </div>
     </div>

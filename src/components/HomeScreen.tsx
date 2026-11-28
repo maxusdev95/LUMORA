@@ -3,6 +3,7 @@ import hostConsoleIcon from '../assets/host-console-icon.webp';
 import joinPartyIcon from '../assets/join-party-icon.webp';
 import { OperatingMode } from '../types/lumora';
 import { LumoraLogo } from './LumoraLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HomeScreenProps {
   onCreateShow: (preselectedMode?: OperatingMode) => void;
@@ -20,14 +21,17 @@ export function HomeScreen({
       <header className="sticky top-0 z-30 h-14 border-b border-white/10 bg-[#06060B]/90 backdrop-blur-md">
         <div className="max-w-2xl mx-auto h-full px-4 flex items-center justify-between gap-3">
           <LumoraLogo size="sm" />
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Settings"
-            className="min-h-[42px] min-w-[42px] px-3 rounded-xl border border-white/15 bg-[#10121C] hover:bg-[#171A29] text-slate-200 inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors"
-          >
-            <Settings className="w-5 h-5 text-cyan-400" />
-          </button>
+          <div className="flex items-center gap-2">
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Settings"
+              className="min-h-[42px] min-w-[42px] px-3 rounded-xl border border-white/15 bg-[#10121C] hover:bg-[#171A29] text-slate-200 inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors"
+            >
+              <Settings className="w-5 h-5 text-cyan-400" />
+            </button>
+          </div>
         </div>
       </header>
 
