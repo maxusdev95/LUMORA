@@ -1,5 +1,19 @@
-import { ChevronRight, FileText, RotateCcw, X } from 'lucide-react';
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronRight,
+  FileText,
+  Globe,
+  Loader2,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { VERSION_NOTES } from '../data/versionNotes';
+import {
+  getSavedBackendUrl,
+  setSavedBackendUrl,
+  testBackendConnection,
+} from '../services/sessionApi';
 import { AppSettings, OutputTarget } from '../types/lumora';
 
 interface SettingsModalProps {
@@ -25,6 +39,13 @@ export function SettingsModal({
   onOpenVersionNotes,
   onClose,
 }: SettingsModalProps) {
+  const [serverInput, setServerInput] = useState(() => getSavedBackendUrl());
+  const [testingServer, setTestingServer] = useState(false);
+  const [serverStatus, setServerStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
   if (!isOpen) return null;
 
   const toggleField = (
@@ -34,6 +55,37 @@ export function SettingsModal({
       ...settings,
       [key]: !settings[key],
     });
+  };
+
+  const handleSaveServerUrl = async () => {
+    const trimmed = serverInput.trim();
+    if (!trimmed) {
+      setSavedBackendUrl('');
+      setServerInput('');
+      setServerStatus({
+        ok: true,
+        message: 'Cleared custom server URL (using current app origin).',
+      });
+      return;
+    }
+
+    setTestingServer(true);
+    setServerStatus(null);
+    const result = await testBackendConnection(trimmed);
+    setTestingServer(false);
+    if (result.ok) {
+      const normalized = setSavedBackendUrl(trimmed);
+      setServerInput(normalized);
+      setServerStatus({
+        ok: true,
+        message: `Connected (${result.version || 'OK'}) — ready to sync.`,
+      });
+    } else {
+      setServerStatus({
+        ok: false,
+        message: result.error || 'Could not verify sync server.',
+      });
+    }
   };
 
   return (
@@ -55,7 +107,7 @@ export function SettingsModal({
               Console Settings
             </h2>
             <p className="text-sm text-slate-400 mt-0.5">
-              Display preferences, output defaults, and development log.
+              Display preferences, output defaults, and sync server.
             </p>
           </div>
           <button
@@ -176,6 +228,58 @@ export function SettingsModal({
               />
             </span>
           </button>
+        </div>
+
+        {/* Optional Remote Sync Server URL (for GitHub Pages / static hosting) */}
+        <div className="rounded-xl border border-white/10 bg-[#0C0E13] p-4 space-y-2.5">
+          <div className="flex items-center gap-2">
+            <Globe className="w-4 h-4 text-cyan-400 shrink-0" />
+            <label
+              htmlFor="sync-server-url"
+              className="text-xs font-semibold text-white"
+            >
+              Sync Server URL (Optional for GitHub Pages)
+            </label>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            Leave blank when hosted directly on your Node server. If opening via
+            GitHub Pages, enter your Render/Node server URL to enable Host &amp;
+            Guest sync.
+          </p>
+          <div className="flex items-center gap-2">
+            <input
+              id="sync-server-url"
+              type="url"
+              value={serverInput}
+              onChange={(e) => setServerInput(e.target.value)}
+              placeholder="https://your-service.onrender.com"
+              className="flex-1 min-w-0 min-h-[40px] px-3 rounded-lg bg-[#090A0E] border border-white/15 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-400"
+            />
+            <button
+              type="button"
+              onClick={() => void handleSaveServerUrl()}
+              disabled={testingServer}
+              className="min-h-[40px] px-3.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+            >
+              {testingServer ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <span>Apply</span>
+              )}
+            </button>
+          </div>
+          {serverStatus && (
+            <p
+              className={`text-[11px] flex items-center gap-1.5 ${
+                serverStatus.ok ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {serverStatus.ok && (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{serverStatus.message}</span>
+            </p>
+          )}
         </div>
 
         {/* Version Notes & Development Log Entry */}

@@ -18,6 +18,7 @@ import {
   extractSessionIdFromInput,
   fetchPublicConfig,
   getWebSocketUrl,
+  setSavedBackendUrl,
 } from './services/sessionApi';
 import {
   AppScreen,
@@ -499,13 +500,18 @@ export default function App() {
     };
   }, [connectWebSocket]);
 
-  // Detect QR join URL parameter (?join=LMR-XXXXXXXX), restore active tab session, and fetch public URL
+  // Detect QR join URL parameter (?join=LMR-XXXXXXXX&server=...), restore active tab session, and fetch public URL
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const serverParam = params.get('server');
+    if (serverParam) {
+      setSavedBackendUrl(serverParam);
+    }
+
     fetchPublicConfig().then(({ publicAppUrl: url }) => {
       setPublicAppUrl(url);
     });
 
-    const params = new URLSearchParams(window.location.search);
     const joinParam = params.get('join');
     if (joinParam) {
       const cleaned = extractSessionIdFromInput(joinParam);
@@ -513,6 +519,9 @@ export default function App() {
         setQrJoinSessionId(cleaned);
         setScreen('join');
       }
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState({}, '', cleanUrl);
+    } else if (serverParam) {
       const cleanUrl = window.location.pathname + window.location.hash;
       window.history.replaceState({}, '', cleanUrl);
     } else {
