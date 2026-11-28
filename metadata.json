@@ -1,0 +1,6 @@
+{
+  "name": "LUMORA",
+  "description": "Wireless crowd-lighting console and smartphone light synchronization prototype.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
