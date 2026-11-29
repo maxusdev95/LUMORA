@@ -31,7 +31,16 @@ export function encodeAirGapPresetToken(p: AirGapPresetTokenPayload): string {
 }
 
 export function decodeAirGapPresetToken(raw: string): AirGapPresetTokenPayload | null {
-  const trimmed = raw.trim();
+  let trimmed = raw.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    try {
+      const parsedUrl = new URL(trimmed);
+      const fromAir = parsedUrl.searchParams.get('air');
+      if (fromAir) trimmed = fromAir.trim();
+    } catch {
+      // ignore invalid URL
+    }
+  }
   if (!trimmed.startsWith('LMRAIR1:')) return null;
   try {
     const str = trimmed.slice('LMRAIR1:'.length);
@@ -161,15 +170,19 @@ export function shouldUseRelayMode(): boolean {
   return activeSessionTransport === 'relay' || isStaticHostingEnvironment();
 }
 
-export function buildJoinUrl(
-  sessionId: string,
-  preferredBaseUrl?: string | null
-): string {
+export function getAppShareBaseUrl(preferredBaseUrl?: string | null): string {
   const currentAppPath =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname.replace(/\/index\.html$/, '')}`
       : '';
-  const base = (preferredBaseUrl || currentAppPath).replace(/\/+$/, '');
+  return (preferredBaseUrl || currentAppPath).replace(/\/+$/, '');
+}
+
+export function buildJoinUrl(
+  sessionId: string,
+  preferredBaseUrl?: string | null
+): string {
+  const base = getAppShareBaseUrl(preferredBaseUrl);
   const backendOverride = getBackendBaseUrl();
   const params = new URLSearchParams();
   params.set('join', sessionId);
@@ -178,6 +191,32 @@ export function buildJoinUrl(
   } else if (shouldUseRelayMode()) {
     params.set('mode', 'relay');
   }
+  if (!base) {
+    return `/?${params.toString()}`;
+  }
+  return `${base}/?${params.toString()}`;
+}
+
+export function buildP2PJoinUrl(
+  offerToken: string,
+  preferredBaseUrl?: string | null
+): string {
+  const base = getAppShareBaseUrl(preferredBaseUrl);
+  const params = new URLSearchParams();
+  params.set('p2p', offerToken.trim());
+  if (!base) {
+    return `/?${params.toString()}`;
+  }
+  return `${base}/?${params.toString()}`;
+}
+
+export function buildAirGapJoinUrl(
+  airToken: string,
+  preferredBaseUrl?: string | null
+): string {
+  const base = getAppShareBaseUrl(preferredBaseUrl);
+  const params = new URLSearchParams();
+  params.set('air', airToken.trim());
   if (!base) {
     return `/?${params.toString()}`;
   }
@@ -251,7 +290,7 @@ export function extractSessionIdFromInput(raw: string): string {
       if (fromServer) {
         setSavedBackendUrl(fromServer);
       }
-      const fromQuery = parsed.searchParams.get('join');
+      const fromQuery = parsed.searchParams.get('join') || parsed.searchParams.get('p2p');
       if (fromQuery) return fromQuery.trim().toUpperCase();
     }
   } catch {

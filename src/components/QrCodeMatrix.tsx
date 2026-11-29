@@ -23,9 +23,9 @@ export function QrCodeMatrix({
     }
 
     QRCode.toDataURL(value, {
-      width: Math.max(240, size * 2),
+      width: Math.max(360, size * 2),
       margin: 1,
-      errorCorrectionLevel: 'M',
+      errorCorrectionLevel: value.length > 350 ? 'L' : 'M',
       color: {
         dark: '#090A0E',
         light: '#FFFFFF',

@@ -95,9 +95,17 @@ interface SocketMeta {
   sessionId: string | null;
   participantId: string | null;
   isAlive: boolean;
+  p2pHostSessionId?: string | null;
+  p2pGuestPeerKey?: { sessionId: string; peerId: string } | null;
+}
+
+interface P2PSignalingRoom {
+  hostSocket: WebSocket;
+  guests: Map<string, WebSocket>;
 }
 
 const sessions = new Map<string, ServerSession>();
+const p2pSignalingRooms = new Map<string, P2PSignalingRoom>();
 const socketMetaMap = new Map<WebSocket, SocketMeta>();
 
 function sha256(value: string): Buffer {
@@ -621,6 +629,104 @@ async function startServer() {
         return;
       }
 
+      const rawMsg = msg as unknown as {
+        type: string;
+        sessionId?: string;
+        peerId?: string;
+        data?: unknown;
+      };
+
+      if (rawMsg.type === 'p2p:host_register') {
+        const sid = normalizeSessionId(rawMsg.sessionId);
+        if (!sid) return;
+        const existing = p2pSignalingRooms.get(sid);
+        if (existing) {
+          existing.hostSocket = ws;
+        } else {
+          p2pSignalingRooms.set(sid, { hostSocket: ws, guests: new Map() });
+        }
+        const meta = socketMetaMap.get(ws);
+        if (meta) {
+          meta.p2pHostSessionId = sid;
+        }
+        return;
+      }
+
+      if (rawMsg.type === 'p2p:guest_signal') {
+        const sid = normalizeSessionId(rawMsg.sessionId);
+        const peerId = typeof rawMsg.peerId === 'string' ? rawMsg.peerId : '';
+        if (!sid || !peerId) return;
+        const room = p2pSignalingRooms.get(sid);
+        if (!room || room.hostSocket.readyState !== WebSocket.OPEN) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                type: 'p2p:signal',
+                sessionId: sid,
+                peerId,
+                from: 'host',
+                data: { kind: 'closed' },
+              })
+            );
+          }
+          return;
+        }
+        room.guests.set(peerId, ws);
+        const meta = socketMetaMap.get(ws);
+        if (meta) {
+          meta.p2pGuestPeerKey = { sessionId: sid, peerId };
+        }
+        room.hostSocket.send(
+          JSON.stringify({
+            type: 'p2p:signal',
+            sessionId: sid,
+            peerId,
+            from: 'guest',
+            data: rawMsg.data,
+          })
+        );
+        return;
+      }
+
+      if (rawMsg.type === 'p2p:host_signal') {
+        const sid = normalizeSessionId(rawMsg.sessionId);
+        const peerId = typeof rawMsg.peerId === 'string' ? rawMsg.peerId : '';
+        if (!sid || !peerId) return;
+        const room = p2pSignalingRooms.get(sid);
+        if (!room || room.hostSocket !== ws) return;
+        const dataObj = rawMsg.data as { kind?: string } | undefined;
+        if (dataObj?.kind === 'closed') {
+          for (const guestWs of room.guests.values()) {
+            if (guestWs.readyState === WebSocket.OPEN) {
+              guestWs.send(
+                JSON.stringify({
+                  type: 'p2p:signal',
+                  sessionId: sid,
+                  peerId,
+                  from: 'host',
+                  data: { kind: 'closed' },
+                })
+              );
+            }
+          }
+          p2pSignalingRooms.delete(sid);
+          return;
+        }
+        const guestWs = room.guests.get(peerId);
+        if (guestWs && guestWs.readyState === WebSocket.OPEN) {
+          guestWs.send(
+            JSON.stringify({
+              type: 'p2p:signal',
+              sessionId: sid,
+              peerId,
+              from: 'host',
+              data: rawMsg.data,
+            })
+          );
+        }
+        return;
+      }
+
       if (msg.type === 'master:auth') {
         const sessionId = normalizeSessionId(msg.sessionId);
         const session = sessions.get(sessionId);
@@ -996,6 +1102,29 @@ async function startServer() {
     ws.on('close', () => {
       const meta = socketMetaMap.get(ws);
       socketMetaMap.delete(ws);
+      if (meta?.p2pHostSessionId) {
+        const room = p2pSignalingRooms.get(meta.p2pHostSessionId);
+        if (room && room.hostSocket === ws) {
+          p2pSignalingRooms.delete(meta.p2pHostSessionId);
+        }
+      }
+      if (meta?.p2pGuestPeerKey) {
+        const room = p2pSignalingRooms.get(meta.p2pGuestPeerKey.sessionId);
+        if (room && room.guests.get(meta.p2pGuestPeerKey.peerId) === ws) {
+          room.guests.delete(meta.p2pGuestPeerKey.peerId);
+          if (room.hostSocket.readyState === WebSocket.OPEN) {
+            room.hostSocket.send(
+              JSON.stringify({
+                type: 'p2p:signal',
+                sessionId: meta.p2pGuestPeerKey.sessionId,
+                peerId: meta.p2pGuestPeerKey.peerId,
+                from: 'guest',
+                data: { kind: 'signal_closed' },
+              })
+            );
+          }
+        }
+      }
       if (!meta || !meta.sessionId) return;
 
       const session = sessions.get(meta.sessionId);

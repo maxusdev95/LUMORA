@@ -16,7 +16,6 @@ import {
   Plus,
   QrCode,
   RotateCcw,
-  ScanLine,
   Settings,
   Sparkles,
   Sun,
@@ -40,14 +39,18 @@ import {
   RHYTHM_DIVISIONS,
 } from '../data/presets';
 import { CountdownStep, startHostAcousticCountdown } from '../engine/audioSync';
-import { HotspotP2PHostManager } from '../engine/p2pTransport';
 import { syncEngine } from '../engine/syncEngine';
 import {
   isInsideIframe,
   torchController,
   TorchStatus,
 } from '../hardware/torchController';
-import { buildJoinUrl, encodeAirGapPresetToken } from '../services/sessionApi';
+import {
+  buildAirGapJoinUrl,
+  buildJoinUrl,
+  buildP2PJoinUrl,
+  encodeAirGapPresetToken,
+} from '../services/sessionApi';
 import {
   ColorBehavior,
   ConnectionTier,
@@ -67,7 +70,6 @@ import {
 } from '../types/lumora';
 import { HueColorWheel } from './HueColorWheel';
 import { LightOutputPreview } from './LightOutputPreview';
-import { QrCameraScanner } from './QrCameraScanner';
 import { QrCodeMatrix } from './QrCodeMatrix';
 import { VerticalFader } from './VerticalFader';
 
@@ -99,7 +101,6 @@ interface MasterDashboardProps {
   sessionId: string;
   publicAppUrl?: string | null;
   connectionTier: ConnectionTier;
-  p2pHostManager?: HotspotP2PHostManager | null;
   lighting: LightingSyncState;
   participants: ParticipantInfo[];
   connectionState: SocketConnectionState;
@@ -118,7 +119,6 @@ export function MasterDashboard({
   sessionId,
   publicAppUrl,
   connectionTier,
-  p2pHostManager,
   lighting,
   participants,
   connectionState,
@@ -134,17 +134,10 @@ export function MasterDashboard({
 }: MasterDashboardProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [qrOpen, setQrOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(connectionTier === 'local_p2p');
   const [qrExpanded, setQrExpanded] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [mobileSection, setMobileSection] = useState<'deck' | 'crew'>('deck');
-
-  // Hotspot P2P QR pairing state
-  const [p2pOfferToken, setP2pOfferToken] = useState('');
-  const [p2pAnswerInput, setP2pAnswerInput] = useState('');
-  const [p2pPairingBusy, setP2pPairingBusy] = useState(false);
-  const [p2pPairingStatus, setP2pPairingStatus] = useState('');
-  const [p2pScannerOpen, setP2pScannerOpen] = useState(false);
 
   // Offline Air-Gap & Countdown Sync state
   const [countdownStep, setCountdownStep] = useState<CountdownStep | null>(null);
@@ -205,6 +198,9 @@ export function MasterDashboard({
   onUpdateLightingRef.current = onUpdateLighting;
 
   const joinUrl = buildJoinUrl(sessionId, publicAppUrl);
+  const p2pJoinUrl = buildP2PJoinUrl(sessionId, publicAppUrl);
+  const activeCopyUrl =
+    connectionTier === 'local_p2p' ? p2pJoinUrl : joinUrl;
   const isDevPreviewUrl = joinUrl.includes('ais-dev-');
 
   const baseSelectedColor =
@@ -455,8 +451,8 @@ export function MasterDashboard({
   };
 
   const handleCopyJoinLink = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(joinUrl).catch(() => {});
+    if (navigator.clipboard && activeCopyUrl) {
+      navigator.clipboard.writeText(activeCopyUrl).catch(() => {});
     }
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 1600);
@@ -581,45 +577,6 @@ export function MasterDashboard({
         anchorTime: now,
         syncEpoch: now,
       });
-    }
-  };
-
-  const handleGenerateP2POffer = async () => {
-    if (!p2pHostManager) return;
-    setP2pPairingBusy(true);
-    setP2pPairingStatus('Gathering local hotspot ICE...');
-    try {
-      const token = await p2pHostManager.createGuestOfferToken();
-      setP2pOfferToken(token);
-      setP2pPairingStatus('Guest scans this Offer QR, then you scan their Answer QR.');
-    } catch (err) {
-      setP2pPairingStatus(
-        err instanceof Error ? err.message : 'Failed to create Hotspot Offer.'
-      );
-    } finally {
-      setP2pPairingBusy(false);
-    }
-  };
-
-  const handleAcceptP2PAnswer = async (rawToken: string) => {
-    if (!p2pHostManager) return;
-    const trimmed = rawToken.trim();
-    if (!trimmed) return;
-    setP2pPairingBusy(true);
-    setP2pPairingStatus('Linking guest over Wi-Fi Hotspot...');
-    try {
-      await p2pHostManager.acceptGuestAnswerToken(trimmed);
-      setP2pAnswerInput('');
-      setP2pScannerOpen(false);
-      setP2pOfferToken('');
-      setP2pPairingStatus('Guest paired over Local Hotspot P2P!');
-      triggerHaptic(30);
-    } catch (err) {
-      setP2pPairingStatus(
-        err instanceof Error ? err.message : 'Invalid Guest Answer QR.'
-      );
-    } finally {
-      setP2pPairingBusy(false);
     }
   };
 
@@ -777,16 +734,16 @@ export function MasterDashboard({
   const tierBadge =
     connectionTier === 'local_p2p'
       ? {
-          label: 'LOCAL HOTSPOT P2P',
+          label: 'HOTSPOT P2P',
           cls: 'bg-amber-500/15 border-amber-400/35 text-amber-200',
         }
       : connectionTier === 'offline_airgap'
       ? {
-          label: 'OFFLINE AIR-GAP',
+          label: 'OFFLINE',
           cls: 'bg-fuchsia-500/15 border-fuchsia-400/35 text-fuchsia-200',
         }
       : {
-          label: 'ONLINE RELAY',
+          label: 'ONLINE',
           cls: 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200',
         };
 
@@ -800,12 +757,13 @@ export function MasterDashboard({
     rhythm: lighting.rhythm,
     intensity: lighting.intensity,
   });
+  const airGapJoinUrl = buildAirGapJoinUrl(airGapPresetToken, publicAppUrl);
 
   const activeQrValue =
-    connectionTier === 'local_p2p' && p2pOfferToken
-      ? p2pOfferToken
+    connectionTier === 'local_p2p'
+      ? p2pJoinUrl
       : connectionTier === 'offline_airgap'
-      ? airGapPresetToken
+      ? airGapJoinUrl
       : joinUrl;
 
   const activeAnchorTime =
@@ -1059,12 +1017,13 @@ export function MasterDashboard({
                       {connectionTier === 'local_p2p'
                         ? 'Hotspot P2P Pairing'
                         : connectionTier === 'offline_airgap'
-                        ? 'Offline Air-Gap Sync'
-                        : 'Room QR & Code'}
+                        ? 'Offline 3-2-1 Sync'
+                        : 'Temp Guest Link & QR'}
                     </span>
                   </h2>
                   <div className="flex items-center gap-1.5">
-                    {connectionTier === 'online_relay' && (
+                    {(connectionTier === 'online_relay' ||
+                      connectionTier === 'local_p2p') && (
                       <button
                         type="button"
                         onClick={handleCopyJoinLink}
@@ -1078,7 +1037,7 @@ export function MasterDashboard({
                         ) : (
                           <>
                             <Link2 className="w-3.5 h-3.5 text-cyan-400" />
-                            <span>Link</span>
+                            <span>Temp Link</span>
                           </>
                         )}
                       </button>
@@ -1103,92 +1062,47 @@ export function MasterDashboard({
                 </div>
 
                 {connectionTier === 'local_p2p' ? (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center gap-4">
+                    <QrCodeMatrix
+                      value={p2pJoinUrl}
+                      size={112}
+                      label={`Hotspot P2P QR for ${sessionId}`}
+                    />
+
+                    <div className="min-w-0 flex-1 space-y-2.5">
                       <button
                         type="button"
-                        onClick={() => void handleGenerateP2POffer()}
-                        disabled={p2pPairingBusy}
-                        className="min-h-[42px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                        onClick={handleCopyCode}
+                        className="min-h-[40px] px-2.5 -ml-2 rounded-xl hover:bg-white/5 inline-flex items-center gap-2 font-mono text-sm sm:text-base font-extrabold tracking-wider text-amber-300 max-w-full"
                       >
-                        {p2pPairingBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span className="truncate">{sessionId}</span>
+                        {copiedCode ? (
+                          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                         ) : (
-                          <QrCode className="w-3.5 h-3.5" />
+                          <Copy className="w-4 h-4 text-slate-400 shrink-0" />
                         )}
-                        <span>1. Guest Offer QR</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setP2pScannerOpen((p) => !p)}
-                        className="min-h-[42px] px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 text-xs font-bold inline-flex items-center justify-center gap-1.5"
-                      >
-                        <ScanLine className="w-3.5 h-3.5" />
-                        <span>2. Scan Answer QR</span>
-                      </button>
-                    </div>
-
-                    {p2pOfferToken && (
-                      <div className="flex items-center gap-3 pt-1">
-                        <QrCodeMatrix
-                          value={p2pOfferToken}
-                          size={128}
-                          label="Host P2P Offer QR"
-                        />
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <p className="text-[11px] font-semibold text-amber-200">
-                            Guest opens Join &rarr; Hotspot P2P and scans this Offer QR.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(p2pOfferToken).catch(() => {});
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#141726] border border-white/15 text-[11px] font-mono text-cyan-300"
-                          >
-                            Copy Offer Token
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {p2pScannerOpen && (
-                      <QrCameraScanner
-                        onScan={(raw) => void handleAcceptP2PAnswer(raw)}
-                        onClose={() => setP2pScannerOpen(false)}
-                      />
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={p2pAnswerInput}
-                        onChange={(e) => setP2pAnswerInput(e.target.value)}
-                        placeholder="Or paste Guest LMRP2P Answer..."
-                        className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#07080F] border border-white/15 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleAcceptP2PAnswer(p2pAnswerInput)}
-                        disabled={p2pPairingBusy || !p2pAnswerInput.trim()}
-                        className="h-10 px-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 text-slate-950 text-xs font-bold shrink-0"
-                      >
-                        Pair
-                      </button>
-                    </div>
-
-                    {p2pPairingStatus && (
-                      <p className="text-[11px] font-medium text-cyan-200">
-                        {p2pPairingStatus}
+                      <p className="text-[11px] font-medium text-slate-300 leading-snug">
+                        Guests scan once with phone camera to join directly over P2P.
                       </p>
-                    )}
+
+                      <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-400">
+                          Temp link expires on End
+                        </span>
+                        <span className="font-mono tabular-nums text-base font-extrabold text-white inline-flex items-center gap-1.5">
+                          <Users className="w-4 h-4 text-amber-400" />
+                          {connectedCount}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 ) : connectionTier === 'offline_airgap' ? (
                   <div className="space-y-3">
                     <div className="flex items-center gap-3.5">
                       <QrCodeMatrix
-                        value={airGapPresetToken}
+                        value={airGapJoinUrl}
                         size={112}
                         label="Offline Air-Gap Preset QR"
                       />
@@ -1233,11 +1147,11 @@ export function MasterDashboard({
                         )}
                       </button>
 
-                      <div className="pt-2 border-t border-white/10 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-400">
-                          Guests
+                      <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-400">
+                          Temp link expires on End
                         </span>
-                        <span className="font-mono tabular-nums text-lg font-extrabold text-white inline-flex items-center gap-2">
+                        <span className="font-mono tabular-nums text-base font-extrabold text-white inline-flex items-center gap-1.5">
                           <Users className="w-4 h-4 text-fuchsia-400" />
                           {connectedCount}
                         </span>
@@ -2616,20 +2530,19 @@ export function MasterDashboard({
 
             <div className="space-y-2">
               <p className="font-mono text-lg font-extrabold tracking-wider text-cyan-300">
-                {connectionTier === 'local_p2p'
-                  ? 'Hotspot P2P QR'
-                  : connectionTier === 'offline_airgap'
+                {connectionTier === 'offline_airgap'
                   ? 'Offline Air-Gap QR'
                   : sessionId}
               </p>
-              {connectionTier === 'online_relay' && (
+              {(connectionTier === 'online_relay' ||
+                connectionTier === 'local_p2p') && (
                 <button
                   type="button"
                   onClick={handleCopyJoinLink}
                   className="w-full min-h-[46px] px-4 rounded-xl bg-[#141726] hover:bg-[#1D2236] border border-white/15 text-xs font-bold text-slate-200 inline-flex items-center justify-center gap-2"
                 >
                   <Link2 className="w-4 h-4 text-cyan-400" />
-                  <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+                  <span>{copiedLink ? 'Copied' : 'Copy Temp Link'}</span>
                 </button>
               )}
             </div>

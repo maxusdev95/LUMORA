@@ -4,6 +4,7 @@ export type AppScreen =
   | 'master'
   | 'join'
   | 'audience'
+  | 'guest_closed'
   | 'autonomous';
 
 export type OperatingMode = 'master' | 'autonomous';

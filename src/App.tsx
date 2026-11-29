@@ -14,6 +14,7 @@ import {
   INITIAL_SETTINGS,
 } from './data/presets';
 import {
+  extractP2PSessionIdFromInput,
   HotspotP2PGuestClient,
   HotspotP2PHostManager,
 } from './engine/p2pTransport';
@@ -93,6 +94,34 @@ interface ActiveConnectionSession {
 }
 
 const SESSION_STORAGE_KEY = 'lumora_active_session_v1';
+const CLOSED_ROOMS_STORAGE_KEY = 'lumora_closed_temp_rooms_v1';
+const TEMP_GUEST_LOCK_KEY = 'lumora_temp_guest_lock_v1';
+
+function markTempRoomClosed(sessionId: string): void {
+  const clean = sessionId.trim().toUpperCase();
+  if (!clean) return;
+  try {
+    const raw = window.localStorage.getItem(CLOSED_ROOMS_STORAGE_KEY);
+    const list: string[] = raw ? (JSON.parse(raw) as string[]) : [];
+    const next = Array.from(new Set([clean, ...list])).slice(0, 40);
+    window.localStorage.setItem(CLOSED_ROOMS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function isTempRoomMarkedClosed(sessionId: string): boolean {
+  const clean = sessionId.trim().toUpperCase();
+  if (!clean) return false;
+  try {
+    const raw = window.localStorage.getItem(CLOSED_ROOMS_STORAGE_KEY);
+    if (!raw) return false;
+    const list = JSON.parse(raw) as string[];
+    return Array.isArray(list) && list.includes(clean);
+  } catch {
+    return false;
+  }
+}
 
 function saveStoredConnection(conn: ActiveConnectionSession | null): void {
   try {
@@ -129,6 +158,18 @@ function loadStoredConnection(): ActiveConnectionSession | null {
 
 export default function App() {
   const [screen, setScreen] = useState<AppScreen>('home');
+  const [isTempLinkGuest, setIsTempLinkGuest] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('join') || params.get('p2p') || params.get('air')) {
+      return true;
+    }
+    try {
+      return Boolean(window.sessionStorage.getItem(TEMP_GUEST_LOCK_KEY));
+    } catch {
+      return false;
+    }
+  });
   const [setupPreferredMode, setSetupPreferredMode] =
     useState<OperatingMode>('master');
   const [connectionTier, setConnectionTier] =
@@ -159,10 +200,6 @@ export default function App() {
   const [creatingSession, setCreatingSession] = useState(false);
   const [setupError, setSetupError] = useState('');
 
-  // P2P host manager instance passed to MasterDashboard when in local_p2p tier
-  const [p2pHostManager, setP2pHostManager] =
-    useState<HotspotP2PHostManager | null>(null);
-
   // Autonomous mode & settings
   const [autonomousState, setAutonomousState] = useState<AutonomousState>(
     INITIAL_AUTONOMOUS_STATE
@@ -173,6 +210,8 @@ export default function App() {
   const [joinModalOpen, setJoinModalOpen] = useState(false);
   const [joinInitialSessionId, setJoinInitialSessionId] = useState('');
   const [qrJoinSessionId, setQrJoinSessionId] = useState('');
+  const [qrP2pSessionInput, setQrP2pSessionInput] = useState('');
+  const [qrAirGapToken, setQrAirGapToken] = useState('');
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [versionNotesOpen, setVersionNotesOpen] = useState(false);
 
@@ -263,7 +302,6 @@ export default function App() {
           // Ignore P2P close errors
         }
         p2pHostRef.current = null;
-        setP2pHostManager(null);
       }
 
       if (p2pGuestRef.current) {
@@ -485,6 +523,7 @@ export default function App() {
       }
 
       if (msg.type === 'session:kicked' || msg.type === 'session:closed') {
+        const wasAudience = activeConn?.role === 'audience';
         manualDisconnectRef.current = true;
         clearTimers();
         saveStoredConnection(null);
@@ -492,7 +531,13 @@ export default function App() {
         setConnectionState('disconnected');
         setConnectionMessage(msg.reason);
         if (msg.type === 'session:closed') {
+          markTempRoomClosed(msg.sessionId);
           preservedMasterRef.current = null;
+        }
+        if (wasAudience) {
+          closeTransportsOnly(true);
+          syncEngine.reset();
+          setScreen('guest_closed');
         }
         return;
       }
@@ -528,7 +573,7 @@ export default function App() {
         setConnectionMessage(msg.message);
       }
     },
-    [clearTimers, triggerNtpSyncBurst]
+    [clearTimers, closeTransportsOnly, triggerNtpSyncBurst]
   );
 
   const connectWebSocket = useCallback(
@@ -587,7 +632,6 @@ export default function App() {
           }
         );
         p2pHostRef.current = manager;
-        setP2pHostManager(manager);
         return;
       }
 
@@ -919,35 +963,112 @@ export default function App() {
     });
 
     const joinParam = params.get('join');
-    if (joinParam) {
-      const cleaned = extractSessionIdFromInput(joinParam);
-      if (cleaned) {
-        setQrJoinSessionId(cleaned);
-        setScreen('join');
+    const p2pParam = params.get('p2p');
+    const airParam = params.get('air');
+
+    if (p2pParam) {
+      const cleanedP2p =
+        extractP2PSessionIdFromInput(p2pParam) ||
+        p2pParam.trim().toUpperCase();
+      setIsTempLinkGuest(true);
+      setQrAirGapToken('');
+      if (cleanedP2p && cleanedP2p.length >= 4) {
+        setQrP2pSessionInput(cleanedP2p);
+        setQrJoinSessionId(cleanedP2p);
+        try {
+          window.sessionStorage.setItem(TEMP_GUEST_LOCK_KEY, cleanedP2p);
+        } catch {
+          // ignore
+        }
+        setScreen(
+          isTempRoomMarkedClosed(cleanedP2p) ? 'guest_closed' : 'join'
+        );
+      } else {
+        setQrP2pSessionInput('');
+        setQrJoinSessionId('');
+        setScreen('guest_closed');
       }
-      const cleanUrl = window.location.pathname + window.location.hash;
-      window.history.replaceState({}, '', cleanUrl);
+      if (serverParam) {
+        const safeParams = new URLSearchParams();
+        if (cleanedP2p) safeParams.set('p2p', cleanedP2p);
+        if (modeParam) safeParams.set('mode', modeParam);
+        const keptUrl = `${window.location.pathname}?${safeParams.toString()}${window.location.hash}`;
+        window.history.replaceState({}, '', keptUrl);
+      }
+    } else if (airParam) {
+      setIsTempLinkGuest(true);
+      setQrAirGapToken(airParam);
+      setQrP2pSessionInput('');
+      setQrJoinSessionId('AIR-GAP');
+      try {
+        window.sessionStorage.setItem(TEMP_GUEST_LOCK_KEY, 'AIR-GAP');
+      } catch {
+        // ignore
+      }
+      setScreen('join');
+    } else if (joinParam) {
+      const cleaned = extractSessionIdFromInput(joinParam);
+      setQrP2pSessionInput('');
+      setQrAirGapToken('');
+      if (cleaned) {
+        setIsTempLinkGuest(true);
+        try {
+          window.sessionStorage.setItem(TEMP_GUEST_LOCK_KEY, cleaned);
+        } catch {
+          // ignore
+        }
+        setQrJoinSessionId(cleaned);
+        setScreen(isTempRoomMarkedClosed(cleaned) ? 'guest_closed' : 'join');
+      } else {
+        setIsTempLinkGuest(true);
+        setScreen('guest_closed');
+      }
+      // Preserve ?join= temp link in address bar so refresh never exposes bare main URL
+      if (serverParam) {
+        const safeParams = new URLSearchParams();
+        if (cleaned) safeParams.set('join', cleaned);
+        if (modeParam) safeParams.set('mode', modeParam);
+        const keptUrl = `${window.location.pathname}?${safeParams.toString()}${window.location.hash}`;
+        window.history.replaceState({}, '', keptUrl);
+      }
     } else if (serverParam || modeParam) {
       const cleanUrl = window.location.pathname + window.location.hash;
       window.history.replaceState({}, '', cleanUrl);
     } else {
       const stored = loadStoredConnection();
       if (stored) {
-        setSessionId(stored.sessionId);
-        if (stored.role === 'master' && stored.masterToken) {
-          preservedMasterRef.current = {
-            sessionId: stored.sessionId,
-            masterToken: stored.masterToken,
-            transport: stored.transport,
-            connectionTier: stored.connectionTier,
-          };
-          setScreen('master');
-          connectWebSocket(stored, true);
-        } else if (stored.role === 'audience') {
-          setAudienceDeviceName(stored.deviceName || '');
-          setParticipantId(stored.participantId || '');
-          setScreen('audience');
-          connectWebSocket(stored, true);
+        if (stored.role === 'audience' && isTempRoomMarkedClosed(stored.sessionId)) {
+          saveStoredConnection(null);
+          setQrJoinSessionId(stored.sessionId);
+          setScreen('guest_closed');
+        } else {
+          setSessionId(stored.sessionId);
+          if (stored.role === 'master' && stored.masterToken) {
+            preservedMasterRef.current = {
+              sessionId: stored.sessionId,
+              masterToken: stored.masterToken,
+              transport: stored.transport,
+              connectionTier: stored.connectionTier,
+            };
+            setScreen('master');
+            connectWebSocket(stored, true);
+          } else if (stored.role === 'audience') {
+            setAudienceDeviceName(stored.deviceName || '');
+            setParticipantId(stored.participantId || '');
+            setScreen('audience');
+            connectWebSocket(stored, true);
+          }
+        }
+      } else {
+        try {
+          const lockedRoom = window.sessionStorage.getItem(TEMP_GUEST_LOCK_KEY);
+          if (lockedRoom) {
+            setIsTempLinkGuest(true);
+            setQrJoinSessionId(lockedRoom);
+            setScreen('guest_closed');
+          }
+        } catch {
+          // ignore
         }
       }
     }
@@ -1138,13 +1259,24 @@ export default function App() {
     });
   };
 
-  const handleJoinP2POffer = async ({
-    offerToken,
+  const handleJoinP2PSession = async ({
+    sessionId: targetP2pId,
     deviceName,
   }: {
-    offerToken: string;
+    sessionId: string;
     deviceName: string;
-  }): Promise<{ sessionId: string; answerToken: string }> => {
+  }): Promise<void> => {
+    const cleanedId =
+      extractP2PSessionIdFromInput(targetP2pId) ||
+      targetP2pId.trim().toUpperCase();
+    if (!cleanedId) {
+      throw new Error('Invalid Hotspot P2P room link.');
+    }
+    if (isTempRoomMarkedClosed(cleanedId)) {
+      setScreen('guest_closed');
+      throw new Error('This temporary room has closed.');
+    }
+
     closeTransportsOnly(true);
     syncEngine.reset();
     syncEngine.setHostAuthority(false);
@@ -1152,6 +1284,8 @@ export default function App() {
     setAudienceReturnScreen('home');
     setConnectionTier('local_p2p');
     setActiveSessionTransport('p2p');
+    setConnectionState('connecting');
+    setConnectionMessage('');
 
     const guestClient = new HotspotP2PGuestClient();
     p2pGuestRef.current = guestClient;
@@ -1160,47 +1294,57 @@ export default function App() {
       role: 'audience',
       transport: 'p2p',
       connectionTier: 'local_p2p',
-      sessionId: 'P2P',
+      sessionId: cleanedId,
       deviceName,
     };
     activeConnRef.current = connTarget;
-
-    const res = await guestClient.acceptHostOfferAndCreateAnswer({
-      offerToken,
-      deviceName,
-      onServerMessage: (msg) => {
-        lastActivityAtRef.current = Date.now();
-        handleServerMessage(
-          msg,
-          (reply) => guestClient.sendMessage(reply),
-          activeConnRef.current
-        );
-      },
-      onStatusChange: (connected, message) => {
-        setConnectionState(connected ? 'connected' : 'disconnected');
-        setConnectionMessage(message);
-        if (connected) {
-          setJoinModalOpen(false);
-          setScreen('audience');
-          heartbeatTimerRef.current = window.setInterval(() => {
-            if (p2pGuestRef.current && p2pGuestRef.current.isConnected()) {
-              const t0 = syncEngine.getLocalNow();
-              p2pGuestRef.current.sendMessage({
-                type: 'ping',
-                ts: t0,
-                t0,
-                clientId: syncClientIdRef.current,
-              });
-            }
-          }, 3000);
-        }
-      },
-    });
-
-    connTarget.sessionId = res.sessionId;
-    setSessionId(res.sessionId);
+    setSessionId(cleanedId);
     setAudienceDeviceName(deviceName || 'P2P Guest');
-    return res;
+
+    try {
+      await guestClient.connectViaOneScan({
+        sessionId: cleanedId,
+        deviceName,
+        onServerMessage: (msg) => {
+          lastActivityAtRef.current = Date.now();
+          handleServerMessage(
+            msg,
+            (reply) => guestClient.sendMessage(reply),
+            activeConnRef.current
+          );
+        },
+        onStatusChange: (connected, message) => {
+          setConnectionState(connected ? 'connected' : 'disconnected');
+          setConnectionMessage(message);
+          if (!connected && heartbeatTimerRef.current !== null) {
+            window.clearInterval(heartbeatTimerRef.current);
+            heartbeatTimerRef.current = null;
+          }
+        },
+      });
+    } catch (err) {
+      closeTransportsOnly(true);
+      activeConnRef.current = null;
+      setConnectionState('error');
+      throw err;
+    }
+
+    setJoinModalOpen(false);
+    setScreen('audience');
+    if (heartbeatTimerRef.current !== null) {
+      window.clearInterval(heartbeatTimerRef.current);
+    }
+    heartbeatTimerRef.current = window.setInterval(() => {
+      if (p2pGuestRef.current && p2pGuestRef.current.isConnected()) {
+        const t0 = syncEngine.getLocalNow();
+        p2pGuestRef.current.sendMessage({
+          type: 'ping',
+          ts: t0,
+          t0,
+          clientId: syncClientIdRef.current,
+        });
+      }
+    }, 3000);
   };
 
   const handleJoinAirGap = ({
@@ -1355,18 +1499,20 @@ export default function App() {
 
   const handleCloseMasterSession = () => {
     const conn = activeConnRef.current;
+    const needsFlushDelay =
+      conn?.transport === 'relay' || conn?.transport === 'p2p';
     if (
       conn?.role === 'master' &&
       conn.masterToken &&
       conn.transport !== 'airgap'
     ) {
+      markTempRoomClosed(conn.sessionId);
       sendWsMessage({
         type: 'master:close_session',
         sessionId: conn.sessionId,
         masterToken: conn.masterToken,
       });
     }
-    closeTransportsOnly(true);
     syncEngine.reset();
     saveStoredConnection(null);
     pendingMasterPatchRef.current = null;
@@ -1376,6 +1522,13 @@ export default function App() {
     setSessionId('');
     setConnectionState('idle');
     setScreen('home');
+
+    if (needsFlushDelay) {
+      // Allow MQTT/P2P session:closed broadcast to flush before closing socket
+      window.setTimeout(() => closeTransportsOnly(true), 180);
+    } else {
+      closeTransportsOnly(true);
+    }
   };
 
   const handlePreviewAudience = () => {
@@ -1469,7 +1622,11 @@ export default function App() {
     saveStoredConnection(null);
     setConnectionState('idle');
     setConnectionMessage('');
-    setScreen('home');
+    if (isTempLinkGuest) {
+      setScreen('guest_closed');
+    } else {
+      setScreen('home');
+    }
   };
 
   const handleManualReconnect = () => {
@@ -1520,7 +1677,6 @@ export default function App() {
           sessionId={sessionId}
           publicAppUrl={publicAppUrl}
           connectionTier={connectionTier}
-          p2pHostManager={p2pHostManager}
           lighting={lighting}
           participants={participants}
           connectionState={connectionState}
@@ -1536,27 +1692,24 @@ export default function App() {
         />
       )}
 
-      {screen === 'join' && (
+      {(screen === 'join' || screen === 'guest_closed') && (
         <AudienceJoinPage
-          sessionId={qrJoinSessionId}
+          sessionId={qrJoinSessionId || sessionId}
+          p2pSessionInput={qrP2pSessionInput}
+          airGapToken={qrAirGapToken}
           isConnecting={connectionState === 'connecting'}
+          isClosedLock={
+            screen === 'guest_closed' ||
+            isTempRoomMarkedClosed(qrJoinSessionId || sessionId)
+          }
           connectionError={
             connectionState === 'error' || connectionState === 'disconnected'
               ? connectionMessage
               : ''
           }
           onJoinShow={(params) => handleJoinAudienceSession(params, true)}
-          onChangeSessionId={(nextId) => {
-            setConnectionMessage('');
-            setConnectionState('idle');
-            setQrJoinSessionId(nextId);
-          }}
-          onBackHome={() => {
-            closeTransportsOnly(true);
-            setConnectionState('idle');
-            setConnectionMessage('');
-            setScreen('home');
-          }}
+          onJoinP2PSession={handleJoinP2PSession}
+          onJoinAirGap={handleJoinAirGap}
         />
       )}
 
@@ -1592,23 +1745,25 @@ export default function App() {
         initialSessionId={joinInitialSessionId}
         onClose={() => setJoinModalOpen(false)}
         onJoinSession={handleJoinAudienceSession}
-        onJoinP2POffer={handleJoinP2POffer}
+        onJoinP2PSession={handleJoinP2PSession}
         onJoinAirGap={handleJoinAirGap}
       />
 
-      {screen !== 'audience' && (
-        <SettingsModal
-          isOpen={settingsModalOpen}
-          settings={settings}
-          onUpdateSettings={setSettings}
-          onResetDefaults={handleResetDefaults}
-          onOpenVersionNotes={() => {
-            setSettingsModalOpen(false);
-            setVersionNotesOpen(true);
-          }}
-          onClose={() => setSettingsModalOpen(false)}
-        />
-      )}
+      {screen !== 'audience' &&
+        screen !== 'join' &&
+        screen !== 'guest_closed' && (
+          <SettingsModal
+            isOpen={settingsModalOpen}
+            settings={settings}
+            onUpdateSettings={setSettings}
+            onResetDefaults={handleResetDefaults}
+            onOpenVersionNotes={() => {
+              setSettingsModalOpen(false);
+              setVersionNotesOpen(true);
+            }}
+            onClose={() => setSettingsModalOpen(false)}
+          />
+        )}
 
       <VersionNotesModal
         isOpen={versionNotesOpen}

@@ -31,15 +31,30 @@ if (typeof document !== 'undefined') {
   );
 }
 
-try {
-  registerSW({
-    immediate: true,
-    onRegisterError() {
-      // Non-fatal: app still runs if service worker registration is blocked
-    },
-  });
-} catch {
-  // Ignore SW registration failure in restricted frames
+if (import.meta.env.PROD) {
+  try {
+    registerSW({
+      immediate: true,
+      onRegisterError() {
+        // Non-fatal: app still runs if service worker registration is blocked
+      },
+    });
+  } catch {
+    // Ignore SW registration failure in restricted frames
+  }
+} else if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((registrations) => {
+      for (const reg of registrations) {
+        if (reg.active?.scriptURL.includes('dev-sw')) {
+          void reg.unregister();
+        }
+      }
+    })
+    .catch(() => {
+      // Ignore cleanup errors
+    });
 }
 
 interface BoundaryState {

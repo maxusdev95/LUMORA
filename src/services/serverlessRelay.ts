@@ -388,11 +388,17 @@ export async function fetchRelaySessionSummary(
       client.onMessage = (topic, payload) => {
         if (topic === metaTopic) {
           if (!payload.trim()) {
-            done(undefined, new Error('Party has ended.'));
+            done(undefined, new Error('This temporary room has closed.'));
             return;
           }
           try {
-            const parsed = JSON.parse(payload) as LiveSessionSummary;
+            const parsed = JSON.parse(payload) as LiveSessionSummary & {
+              closed?: boolean;
+            };
+            if (parsed?.closed) {
+              done(undefined, new Error('This temporary room has closed.'));
+              return;
+            }
             if (parsed && parsed.sessionId) done(parsed);
           } catch {
             // ignore
@@ -484,9 +490,13 @@ export function createRelayHostConnection(
     createdAt,
   });
 
-  const publishMeta = (clear = false) => {
-    if (clear) {
-      client.publish(metaTopic, '', true);
+  const publishMeta = (closed = false) => {
+    if (closed) {
+      client.publish(
+        metaTopic,
+        JSON.stringify({ sessionId: cleanId, closed: true, closedAt: Date.now() }),
+        true
+      );
       return;
     }
     client.publish(metaTopic, JSON.stringify(buildSummary()), true);

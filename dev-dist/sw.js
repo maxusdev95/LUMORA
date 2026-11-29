@@ -78,7 +78,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.4s6hhdpieb8"
+    "revision": "0.ku75tobmte"
   }], {
     "ignoreURLParametersMatching": [/.*/]
   });

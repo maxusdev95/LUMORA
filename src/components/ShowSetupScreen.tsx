@@ -27,32 +27,32 @@ interface ShowSetupScreenProps {
   }) => void;
 }
 
-const CONNECTION_TIERS: {
+const SYNC_TIERS: {
   id: ConnectionTier;
   title: string;
   subtitle: string;
-  latencyTag: string;
+  tag: string;
   icon: typeof Wifi;
 }[] = [
   {
     id: 'online_relay',
-    title: 'Online Relay',
-    subtitle: 'Internet / Wi-Fi / Server',
-    latencyTag: 'NTP ±15ms',
+    title: 'Online',
+    subtitle: 'Temp guest link & QR · Auto-expires on End',
+    tag: 'Temp Link',
     icon: Wifi,
   },
   {
     id: 'local_p2p',
-    title: 'Local Hotspot P2P',
-    subtitle: 'Wi-Fi Hotspot QR (0 Data)',
-    latencyTag: 'LAN <15ms',
+    title: 'Hotspot P2P',
+    subtitle: 'Same Wi-Fi / Hotspot QR · Zero internet data',
+    tag: 'No Data',
     icon: Smartphone,
   },
   {
     id: 'offline_airgap',
-    title: 'Offline Air-Gap',
-    subtitle: 'Zero Wi-Fi · 3-2-1 Chirp',
-    latencyTag: '0 Data',
+    title: 'Offline',
+    subtitle: 'No Wi-Fi · 3-2-1 sound & flash sync',
+    tag: 'Air-Gap',
     icon: Volume2,
   },
 ];
@@ -68,7 +68,6 @@ export function ShowSetupScreen({
   onLaunchShow,
 }: ShowSetupScreenProps) {
   const [showName, setShowName] = useState(initialShowName);
-  const [venue, setVenue] = useState(initialVenue);
   const [connectionTier, setConnectionTier] =
     useState<ConnectionTier>(initialTier);
 
@@ -77,7 +76,7 @@ export function ShowSetupScreen({
     if (isCreating) return;
     onLaunchShow({
       showName: showName.trim() || 'Party Sync',
-      venue: venue.trim() || 'Main Room',
+      venue: initialVenue || 'Main Room',
       mode: 'master',
       connectionTier,
     });
@@ -97,7 +96,7 @@ export function ShowSetupScreen({
           </button>
 
           <h1 className="font-display text-sm font-bold text-white truncate">
-            Host a Show
+            Create Room
           </h1>
 
           <button
@@ -116,56 +115,26 @@ export function ShowSetupScreen({
           onSubmit={handleSubmit}
           className="rounded-2xl bg-[#0D0F18] border border-white/12 p-4 sm:p-5 space-y-4"
         >
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center shrink-0">
-                <Radio className="w-4 h-4 text-cyan-300" />
-              </div>
-              <h2 className="font-display text-base font-bold text-white">
-                Host Cockpit Setup
-              </h2>
-            </div>
-            <span className="text-[11px] font-mono text-cyan-300">
-              NTP Sync
+          <label className="block space-y-1.5">
+            <span className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider">
+              Room Name
             </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-300">
-                Show Name
-              </span>
-              <input
-                type="text"
-                value={showName}
-                onChange={(e) => setShowName(e.target.value)}
-                placeholder="Party Sync"
-                maxLength={40}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#07080F] border border-white/15 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-300">
-                Room / Zone
-              </span>
-              <input
-                type="text"
-                value={venue}
-                onChange={(e) => setVenue(e.target.value)}
-                placeholder="Main Room"
-                maxLength={32}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#07080F] border border-white/15 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
-              />
-            </label>
-          </div>
+            <input
+              type="text"
+              value={showName}
+              onChange={(e) => setShowName(e.target.value)}
+              placeholder="Party Sync"
+              maxLength={40}
+              className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#07080F] border border-white/15 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+            />
+          </label>
 
           <div className="space-y-1.5">
-            <span className="block text-[11px] font-semibold text-slate-300">
-              Connectivity Mode
+            <span className="block text-[11px] font-semibold text-slate-300 uppercase tracking-wider">
+              Connection
             </span>
             <div className="space-y-1.5">
-              {CONNECTION_TIERS.map((tier) => {
+              {SYNC_TIERS.map((tier) => {
                 const Icon = tier.icon;
                 const active = connectionTier === tier.id;
                 return (
@@ -173,23 +142,23 @@ export function ShowSetupScreen({
                     key={tier.id}
                     type="button"
                     onClick={() => setConnectionTier(tier.id)}
-                    className={`w-full min-h-[52px] px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
+                    className={`w-full min-h-[54px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
                       active
                         ? 'bg-cyan-500/15 border-cyan-400 text-white'
                         : 'bg-[#080A12] border-white/10 text-slate-300 hover:border-white/25'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <Icon
                         className={`w-4 h-4 shrink-0 ${
                           active ? 'text-cyan-300' : 'text-slate-400'
                         }`}
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold leading-tight">
+                        <p className="text-sm font-bold leading-tight">
                           {tier.title}
                         </p>
-                        <p className="text-[11px] text-slate-400 truncate">
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
                           {tier.subtitle}
                         </p>
                       </div>
@@ -201,7 +170,7 @@ export function ShowSetupScreen({
                           : 'border-white/10 bg-white/5 text-slate-400'
                       }`}
                     >
-                      {tier.latencyTag}
+                      {tier.tag}
                     </span>
                   </button>
                 );
@@ -221,12 +190,12 @@ export function ShowSetupScreen({
             {isCreating ? (
               <>
                 <Loader2 className="w-5 h-5 animate-spin" />
-                <span>Starting...</span>
+                <span>Creating Room...</span>
               </>
             ) : (
               <>
                 <Radio className="w-5 h-5" />
-                <span>Start Show</span>
+                <span>Start Room</span>
               </>
             )}
           </button>

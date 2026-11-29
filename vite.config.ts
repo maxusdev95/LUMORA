@@ -93,7 +93,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // Disabled in dev because vite-plugin-pwa's dev SW entrypoint calls import.meta.hot.send(),
+          // which errors when DISABLE_HMR=true in the preview container. Production builds generate sw.js & manifest.webmanifest.
+          enabled: false,
           type: 'module',
         },
       }),
