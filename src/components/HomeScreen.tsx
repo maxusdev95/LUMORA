@@ -18,7 +18,7 @@ export function HomeScreen({
   onOpenSettings,
 }: HomeScreenProps) {
   return (
-    <div className="relative min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe overflow-x-hidden">
+    <div className="relative min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pb-safe overflow-x-hidden">
       <div
         className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden bg-[#06060B]"
         aria-hidden="true"
@@ -32,8 +32,8 @@ export function HomeScreen({
         <div className="absolute inset-0 bg-gradient-to-b from-[#06060B]/70 via-[#06060B]/45 to-[#06060B]/90" />
       </div>
 
-      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/80 backdrop-blur-md">
-        <div className="max-w-4xl mx-auto h-full px-4 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 pt-safe border-b border-white/10 bg-[#06060B]/90 backdrop-blur-md">
+        <div className="max-w-4xl mx-auto h-12 px-4 flex items-center justify-between gap-3">
           <LumoraLogo size="sm" />
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton compact />
@@ -96,17 +96,17 @@ export function HomeScreen({
               <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#06060B] overflow-hidden flex items-center justify-center shrink-0">
                 <img
                   src={hostConsoleIcon}
-                  alt="Host Party"
+                  alt="Host a Show"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
               </div>
               <div className="min-w-0">
                 <p className="font-display text-base sm:text-lg font-extrabold leading-tight">
-                  Host Party
+                  Host a Show
                 </p>
                 <p className="text-xs font-semibold text-slate-900/80 mt-0.5 truncate">
-                  Control lights, beats &amp; LEDs
+                  Control room, beats &amp; cues
                 </p>
               </div>
             </button>
@@ -119,29 +119,29 @@ export function HomeScreen({
               <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#06060B] border border-white/15 overflow-hidden flex items-center justify-center shrink-0">
                 <img
                   src={joinPartyIcon}
-                  alt="Join Party"
+                  alt="Join as Guest"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
               </div>
               <div className="min-w-0">
                 <p className="font-display text-base sm:text-lg font-extrabold leading-tight">
-                  Join Party
+                  Join as Guest
                 </p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5 truncate">
-                  Scan QR or enter room code
+                  QR, Hotspot P2P, or Offline Air-Gap
                 </p>
               </div>
             </button>
           </div>
 
-          {/* Clean Inline Flow Metadata (No Nested Cards) */}
-          <div className="pt-1 flex items-center justify-center gap-3 text-xs font-mono text-slate-400">
-            <span className="text-cyan-400 font-semibold">1. Host</span>
+          {/* Clean Inline Flow Metadata */}
+          <div className="pt-1 flex items-center justify-center gap-2.5 text-[11px] font-mono text-slate-400 flex-wrap">
+            <span className="text-cyan-400 font-semibold">Online Relay</span>
             <span aria-hidden="true">·</span>
-            <span className="text-violet-400 font-semibold">2. Scan QR</span>
+            <span className="text-violet-400 font-semibold">Hotspot P2P</span>
             <span aria-hidden="true">·</span>
-            <span className="text-fuchsia-400 font-semibold">3. Sync</span>
+            <span className="text-fuchsia-400 font-semibold">Offline Air-Gap</span>
           </div>
         </section>
       </main>

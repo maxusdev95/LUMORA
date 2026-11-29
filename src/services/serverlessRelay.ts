@@ -499,6 +499,39 @@ export function createRelayHostConnection(
         reqId?: string;
       };
 
+      if (msg.type === 'ping') {
+        const t1 = Date.now();
+        client.publish(
+          h2cTopic,
+          JSON.stringify({
+            type: 'pong',
+            ts: msg.ts,
+            t0: msg.t0 ?? msg.ts,
+            t1,
+            t2: Date.now(),
+            clientId: msg.clientId,
+          })
+        );
+        return;
+      }
+
+      if (msg.type === 'client:latency') {
+        const rec = participantsMap.get(msg.participantId);
+        if (rec) {
+          rec.info = {
+            ...rec.info,
+            rttMs: Math.round(msg.rttMs),
+            lastSeenAt: Date.now(),
+          };
+          onServerMessage({
+            type: 'master:participants_updated',
+            sessionId: cleanId,
+            participants: getParticipantsList(),
+          });
+        }
+        return;
+      }
+
       if (msg.type === 'meta:probe') {
         client.publish(
           h2cTopic,
@@ -655,6 +688,10 @@ export function createRelayHostConnection(
             type: 'session:beat',
             sessionId: cleanId,
             ts: Date.now(),
+            targetTime:
+              typeof msg.targetTime === 'number'
+                ? msg.targetTime
+                : Date.now() + (currentLighting.leadTimeMs ?? 150),
             detectedBpm: msg.detectedBpm ?? null,
           })
         );
@@ -792,7 +829,8 @@ export function createRelayGuestConnection(
       } else if (
         msg.type === 'session:state' ||
         msg.type === 'session:beat' ||
-        msg.type === 'session:closed'
+        msg.type === 'session:closed' ||
+        msg.type === 'pong'
       ) {
         onServerMessage(msg);
       }
@@ -825,7 +863,11 @@ export function createRelayGuestConnection(
 
   return {
     sendMessage: (msg: ClientWsMessage) => {
-      if (msg.type === 'audience:leave') {
+      if (
+        msg.type === 'audience:leave' ||
+        msg.type === 'ping' ||
+        msg.type === 'client:latency'
+      ) {
         return client.publish(c2hTopic, JSON.stringify(msg));
       }
       return true;

@@ -51,12 +51,12 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
 
         {showIOSGuide && (
           <div
-            className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-sm px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="ios-install-title"
           >
-            <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-[#11131A] border border-white/15 p-5 space-y-4">
+            <div className="w-full sm:max-w-sm rounded-2xl bg-[#11131A] border border-white/15 p-5 space-y-4 max-h-full overflow-y-auto shadow-2xl shadow-black/70">
               <div className="flex items-center justify-between gap-3">
                 <h3
                   id="ios-install-title"

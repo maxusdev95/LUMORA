@@ -14,11 +14,17 @@ import {
   INITIAL_SETTINGS,
 } from './data/presets';
 import {
+  HotspotP2PGuestClient,
+  HotspotP2PHostManager,
+} from './engine/p2pTransport';
+import { syncEngine } from './engine/syncEngine';
+import {
   createRelayGuestConnection,
   createRelayHostConnection,
   RelaySocketLike,
 } from './services/serverlessRelay';
 import {
+  AirGapPresetTokenPayload,
   createServerSession,
   extractSessionIdFromInput,
   fetchPublicConfig,
@@ -33,6 +39,7 @@ import {
   AppSettings,
   AutonomousState,
   ClientWsMessage,
+  ConnectionTier,
   GroupId,
   LightingSyncState,
   OperatingMode,
@@ -62,6 +69,9 @@ const INITIAL_LIGHTING_STATE: LightingSyncState = {
   torchEnabled: false,
   strobeBoost: 0,
   syncEpoch: Date.now(),
+  anchorTime: Date.now(),
+  leadTimeMs: 150,
+  waveSpanMs: 450,
   gradientStyle: 'linear',
   gradientDirection: 'forward',
   gradientBehavior: 'glide',
@@ -75,6 +85,7 @@ interface ActiveConnectionSession {
   role: 'master' | 'audience';
   sessionId: string;
   transport?: SessionTransport;
+  connectionTier?: ConnectionTier;
   masterToken?: string;
   deviceName?: string;
   participantId?: string;
@@ -104,7 +115,9 @@ function loadStoredConnection(): ActiveConnectionSession | null {
       parsed &&
       (parsed.role === 'master' || parsed.role === 'audience') &&
       typeof parsed.sessionId === 'string' &&
-      parsed.sessionId.length >= 4
+      parsed.sessionId.length >= 4 &&
+      parsed.transport !== 'p2p' &&
+      parsed.transport !== 'airgap'
     ) {
       return parsed;
     }
@@ -118,6 +131,8 @@ export default function App() {
   const [screen, setScreen] = useState<AppScreen>('home');
   const [setupPreferredMode, setSetupPreferredMode] =
     useState<OperatingMode>('master');
+  const [connectionTier, setConnectionTier] =
+    useState<ConnectionTier>('online_relay');
   const [audienceReturnScreen, setAudienceReturnScreen] = useState<
     'home' | 'master'
   >('home');
@@ -131,6 +146,9 @@ export default function App() {
   const [participants, setParticipants] = useState<ParticipantInfo[]>([]);
   const [assignedGroup, setAssignedGroup] = useState<GroupId>('floor');
   const [participantId, setParticipantId] = useState('');
+  const [hostBrightnessOverride, setHostBrightnessOverride] = useState<
+    number | null
+  >(null);
   const [audienceDeviceName, setAudienceDeviceName] = useState('');
   const [audienceBeatTick, setAudienceBeatTick] = useState(0);
 
@@ -140,6 +158,10 @@ export default function App() {
   const [connectionMessage, setConnectionMessage] = useState('');
   const [creatingSession, setCreatingSession] = useState(false);
   const [setupError, setSetupError] = useState('');
+
+  // P2P host manager instance passed to MasterDashboard when in local_p2p tier
+  const [p2pHostManager, setP2pHostManager] =
+    useState<HotspotP2PHostManager | null>(null);
 
   // Autonomous mode & settings
   const [autonomousState, setAutonomousState] = useState<AutonomousState>(
@@ -154,14 +176,17 @@ export default function App() {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [versionNotesOpen, setVersionNotesOpen] = useState(false);
 
-  // Refs for WebSocket / Relay lifecycle, reconnect, and preserved master credentials
+  // Refs for WebSocket / Relay / P2P lifecycle, NTP sync & reconnect
   const wsRef = useRef<WebSocket | null>(null);
   const relayRef = useRef<RelaySocketLike | null>(null);
+  const p2pHostRef = useRef<HotspotP2PHostManager | null>(null);
+  const p2pGuestRef = useRef<HotspotP2PGuestClient | null>(null);
   const activeConnRef = useRef<ActiveConnectionSession | null>(null);
   const preservedMasterRef = useRef<{
     sessionId: string;
     masterToken: string;
     transport?: SessionTransport;
+    connectionTier?: ConnectionTier;
   } | null>(null);
   const lightingRef = useRef<LightingSyncState>(lighting);
   lightingRef.current = lighting;
@@ -169,10 +194,31 @@ export default function App() {
   const heartbeatTimerRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
   const wakeProbeTimerRef = useRef<number | null>(null);
+  const ntpBurstTimersRef = useRef<number[]>([]);
+  const cueCancelRefs = useRef<(() => void)[]>([]);
   const lastActivityAtRef = useRef<number>(Date.now());
+  const lastLatencyReportAtRef = useRef<number>(0);
   const pendingMasterPatchRef = useRef<Partial<LightingSyncState> | null>(null);
   const reconnectAttemptRef = useRef(0);
   const manualDisconnectRef = useRef(false);
+  const syncClientIdRef = useRef<string>(
+    `CID-${Math.random().toString(36).slice(2, 9)}`
+  );
+
+  const clearNtpBurstTimers = useCallback(() => {
+    for (const id of ntpBurstTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    ntpBurstTimersRef.current = [];
+  }, []);
+
+  const clearScheduledCues = useCallback(() => {
+    for (const cancel of cueCancelRefs.current) {
+      cancel();
+    }
+    cueCancelRefs.current = [];
+    syncEngine.cancelAllCues();
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -191,12 +237,15 @@ export default function App() {
       window.clearTimeout(wakeProbeTimerRef.current);
       wakeProbeTimerRef.current = null;
     }
-  }, []);
+    clearNtpBurstTimers();
+  }, [clearNtpBurstTimers]);
 
-  const closeSocketOnly = useCallback(
-    (manual: boolean) => {
+  const closeTransportsOnly = useCallback(
+    (manual: boolean, preserveP2pHost = false) => {
       manualDisconnectRef.current = manual;
       clearTimers();
+      clearScheduledCues();
+
       const prevRelay = relayRef.current;
       relayRef.current = null;
       if (prevRelay) {
@@ -206,6 +255,26 @@ export default function App() {
           // Ignore relay close errors
         }
       }
+
+      if (!preserveP2pHost && p2pHostRef.current) {
+        try {
+          p2pHostRef.current.close();
+        } catch {
+          // Ignore P2P close errors
+        }
+        p2pHostRef.current = null;
+        setP2pHostManager(null);
+      }
+
+      if (p2pGuestRef.current) {
+        try {
+          p2pGuestRef.current.close();
+        } catch {
+          // Ignore P2P guest close errors
+        }
+        p2pGuestRef.current = null;
+      }
+
       const prevWs = wsRef.current;
       wsRef.current = null;
       if (prevWs) {
@@ -221,10 +290,16 @@ export default function App() {
         }
       }
     },
-    [clearTimers]
+    [clearScheduledCues, clearTimers]
   );
 
   const sendWsMessage = useCallback((msg: ClientWsMessage) => {
+    if (p2pHostRef.current) {
+      return p2pHostRef.current.sendMessage(msg);
+    }
+    if (p2pGuestRef.current && p2pGuestRef.current.isConnected()) {
+      return p2pGuestRef.current.sendMessage(msg);
+    }
     if (relayRef.current) {
       return relayRef.current.sendMessage(msg);
     }
@@ -234,85 +309,147 @@ export default function App() {
     return true;
   }, []);
 
-  const connectWebSocket = useCallback(
-    (target: ActiveConnectionSession, isReconnect = false) => {
-      closeSocketOnly(false);
-      const transport: SessionTransport =
-        target.transport || (shouldUseRelayMode() ? 'relay' : 'server');
-      const normalizedTarget: ActiveConnectionSession = {
-        ...target,
-        transport,
-      };
-      setActiveSessionTransport(transport);
-      activeConnRef.current = normalizedTarget;
-      saveStoredConnection(normalizedTarget);
-      setConnectionState(isReconnect ? 'reconnecting' : 'connecting');
-      setConnectionMessage('');
+  const triggerNtpSyncBurst = useCallback(
+    (sendFn: (msg: ClientWsMessage) => boolean) => {
+      clearNtpBurstTimers();
+      const offsets = [0, 140, 290, 450];
+      offsets.forEach((delay) => {
+        const id = window.setTimeout(() => {
+          const t0 = syncEngine.getLocalNow();
+          sendFn({
+            type: 'ping',
+            ts: t0,
+            t0,
+            clientId: syncClientIdRef.current,
+          });
+        }, delay);
+        ntpBurstTimersRef.current.push(id);
+      });
+    },
+    [clearNtpBurstTimers]
+  );
 
-      const handleServerMessage = (
-        msg: ServerWsMessage,
-        sendReply: (reply: ClientWsMessage) => boolean
-      ) => {
-        if (msg.type === 'pong') return;
+  const handleServerMessage = useCallback(
+    (
+      msg: ServerWsMessage,
+      sendReply: (reply: ClientWsMessage) => boolean,
+      targetConn?: ActiveConnectionSession | null
+    ) => {
+      const activeConn = targetConn ?? activeConnRef.current;
 
-        if (msg.type === 'master:synced') {
-          setConnectionState('connected');
-          setConnectionMessage('');
-          setSessionId(msg.sessionId);
-          setParticipants(msg.participants);
-
-          const pendingPatch = pendingMasterPatchRef.current;
-          pendingMasterPatchRef.current = null;
-          if (pendingPatch && normalizedTarget.masterToken) {
-            setLighting({ ...msg.lighting, ...pendingPatch });
+      if (msg.type === 'pong') {
+        if (
+          activeConn?.role === 'audience' &&
+          (!msg.clientId || msg.clientId === syncClientIdRef.current)
+        ) {
+          const sample = syncEngine.recordPong({
+            t0: typeof msg.t0 === 'number' ? msg.t0 : msg.ts,
+            t1: msg.t1,
+            t2: msg.t2,
+            t3: syncEngine.getLocalNow(),
+          });
+          if (
+            sample &&
+            activeConn.participantId &&
+            Date.now() - lastLatencyReportAtRef.current > 2500
+          ) {
+            lastLatencyReportAtRef.current = Date.now();
             sendReply({
-              type: 'master:update',
-              sessionId: msg.sessionId,
-              masterToken: normalizedTarget.masterToken,
-              patch: pendingPatch,
+              type: 'client:latency',
+              sessionId: activeConn.sessionId,
+              participantId: activeConn.participantId,
+              participantToken: activeConn.participantToken,
+              rttMs: Math.round(sample.rtt),
             });
-          } else {
-            setLighting(msg.lighting);
           }
-          return;
         }
+        return;
+      }
 
-        if (msg.type === 'master:participants_updated') {
-          setParticipants(msg.participants);
-          return;
-        }
+      if (msg.type === 'master:synced') {
+        setConnectionState('connected');
+        setConnectionMessage('');
+        setSessionId(msg.sessionId);
+        setParticipants(msg.participants);
 
-        if (msg.type === 'audience:joined') {
-          setConnectionState('connected');
-          setConnectionMessage('');
-          setSessionId(msg.sessionId);
-          setParticipantId(msg.participantId);
-          setAudienceDeviceName(msg.deviceName);
-          setAssignedGroup(msg.groupId);
+        const pendingPatch = pendingMasterPatchRef.current;
+        pendingMasterPatchRef.current = null;
+        if (pendingPatch && activeConn?.masterToken) {
+          setLighting({ ...msg.lighting, ...pendingPatch });
+          sendReply({
+            type: 'master:update',
+            sessionId: msg.sessionId,
+            masterToken: activeConn.masterToken,
+            patch: pendingPatch,
+          });
+        } else {
           setLighting(msg.lighting);
-          setScreen((prevScreen) =>
-            prevScreen === 'join' ? 'audience' : prevScreen
-          );
+        }
+        return;
+      }
 
-          if (activeConnRef.current) {
-            const updatedConn: ActiveConnectionSession = {
-              ...activeConnRef.current,
-              participantId: msg.participantId,
-              participantToken: msg.participantToken,
-              deviceName: msg.deviceName,
-            };
-            activeConnRef.current = updatedConn;
+      if (msg.type === 'master:participants_updated') {
+        setParticipants(msg.participants);
+        return;
+      }
+
+      if (msg.type === 'audience:joined') {
+        setConnectionState('connected');
+        setConnectionMessage('');
+        setSessionId(msg.sessionId);
+        setParticipantId(msg.participantId);
+        setAudienceDeviceName(msg.deviceName);
+        setAssignedGroup(msg.groupId);
+        setHostBrightnessOverride(msg.screenBrightness ?? null);
+        setLighting(msg.lighting);
+        setScreen((prevScreen) =>
+          prevScreen === 'join' ? 'audience' : prevScreen
+        );
+
+        if (activeConnRef.current) {
+          const updatedConn: ActiveConnectionSession = {
+            ...activeConnRef.current,
+            participantId: msg.participantId,
+            participantToken: msg.participantToken,
+            deviceName: msg.deviceName,
+          };
+          activeConnRef.current = updatedConn;
+          if (
+            updatedConn.transport !== 'p2p' &&
+            updatedConn.transport !== 'airgap'
+          ) {
             saveStoredConnection(updatedConn);
           }
-          return;
         }
 
-        if (msg.type === 'session:state') {
-          setLighting(msg.lighting);
-          return;
-        }
+        // Kick off initial 4-packet NTP calibration burst immediately
+        triggerNtpSyncBurst(sendReply);
+        return;
+      }
 
-        if (msg.type === 'session:beat') {
+      if (msg.type === 'session:state') {
+        const nextLighting = msg.lighting;
+        const targetTime = nextLighting.targetTime;
+        const syncedNow = syncEngine.getSyncedNow();
+
+        if (
+          activeConn?.role === 'audience' &&
+          typeof targetTime === 'number' &&
+          targetTime > syncedNow + 6 &&
+          targetTime - syncedNow < 2000
+        ) {
+          const cancel = syncEngine.scheduleCue(targetTime, () => {
+            setLighting(nextLighting);
+          });
+          cueCancelRefs.current.push(cancel);
+        } else {
+          setLighting(nextLighting);
+        }
+        return;
+      }
+
+      if (msg.type === 'session:beat') {
+        const applyBeat = () => {
           setAudienceBeatTick((t) => t + 1);
           if (typeof msg.detectedBpm === 'number') {
             setLighting((prev) => ({
@@ -320,60 +457,139 @@ export default function App() {
               bpm: msg.detectedBpm as number,
             }));
           }
+        };
+
+        const syncedNow = syncEngine.getSyncedNow();
+        if (
+          activeConn?.role === 'audience' &&
+          typeof msg.targetTime === 'number' &&
+          msg.targetTime > syncedNow + 6 &&
+          msg.targetTime - syncedNow < 2000
+        ) {
+          const cancel = syncEngine.scheduleCue(msg.targetTime, applyBeat);
+          cueCancelRefs.current.push(cancel);
+        } else {
+          applyBeat();
+        }
+        return;
+      }
+
+      if (msg.type === 'audience:group_assigned') {
+        setAssignedGroup(msg.groupId);
+        return;
+      }
+
+      if (msg.type === 'audience:device_settings') {
+        setHostBrightnessOverride(msg.screenBrightness);
+        return;
+      }
+
+      if (msg.type === 'session:kicked' || msg.type === 'session:closed') {
+        manualDisconnectRef.current = true;
+        clearTimers();
+        saveStoredConnection(null);
+        activeConnRef.current = null;
+        setConnectionState('disconnected');
+        setConnectionMessage(msg.reason);
+        if (msg.type === 'session:closed') {
+          preservedMasterRef.current = null;
+        }
+        return;
+      }
+
+      if (msg.type === 'error') {
+        if (
+          msg.code === 'INVALID_PARTICIPANT_TOKEN' &&
+          activeConnRef.current
+        ) {
+          const cleanTarget: ActiveConnectionSession = {
+            role: 'audience',
+            transport: activeConnRef.current.transport,
+            connectionTier: activeConnRef.current.connectionTier,
+            sessionId: activeConnRef.current.sessionId,
+            deviceName: activeConnRef.current.deviceName,
+          };
+          // Reconnect clean without stale token
+          activeConnRef.current = cleanTarget;
           return;
         }
 
-        if (msg.type === 'audience:group_assigned') {
-          setAssignedGroup(msg.groupId);
-          return;
-        }
-
-        if (msg.type === 'audience:device_settings') {
-          return;
-        }
-
-        if (msg.type === 'session:kicked' || msg.type === 'session:closed') {
+        if (
+          msg.code === 'SESSION_NOT_FOUND' ||
+          msg.code === 'UNAUTHORIZED'
+        ) {
           manualDisconnectRef.current = true;
           clearTimers();
           saveStoredConnection(null);
-          activeConnRef.current = null;
-          setConnectionState('disconnected');
-          setConnectionMessage(msg.reason);
-          if (msg.type === 'session:closed') {
-            preservedMasterRef.current = null;
-          }
-          return;
+          setConnectionState('error');
+        } else {
+          setConnectionState('error');
         }
+        setConnectionMessage(msg.message);
+      }
+    },
+    [clearTimers, triggerNtpSyncBurst]
+  );
 
-        if (msg.type === 'error') {
-          if (
-            msg.code === 'INVALID_PARTICIPANT_TOKEN' &&
-            activeConnRef.current
-          ) {
-            const cleanTarget: ActiveConnectionSession = {
-              role: 'audience',
-              transport: activeConnRef.current.transport,
-              sessionId: activeConnRef.current.sessionId,
-              deviceName: activeConnRef.current.deviceName,
-            };
-            connectWebSocket(cleanTarget, true);
-            return;
-          }
+  const connectWebSocket = useCallback(
+    (target: ActiveConnectionSession, isReconnect = false) => {
+      closeTransportsOnly(false);
 
-          if (
-            msg.code === 'SESSION_NOT_FOUND' ||
-            msg.code === 'UNAUTHORIZED'
-          ) {
-            manualDisconnectRef.current = true;
-            clearTimers();
-            saveStoredConnection(null);
-            setConnectionState('error');
-          } else {
-            setConnectionState('error');
-          }
-          setConnectionMessage(msg.message);
-        }
+      syncEngine.reset();
+      syncEngine.setHostAuthority(target.role === 'master');
+
+      const transport: SessionTransport =
+        target.transport || (shouldUseRelayMode() ? 'relay' : 'server');
+      const tier: ConnectionTier =
+        target.connectionTier ||
+        (transport === 'p2p'
+          ? 'local_p2p'
+          : transport === 'airgap'
+          ? 'offline_airgap'
+          : 'online_relay');
+
+      setConnectionTier(tier);
+      const normalizedTarget: ActiveConnectionSession = {
+        ...target,
+        transport,
+        connectionTier: tier,
       };
+      setActiveSessionTransport(transport);
+      activeConnRef.current = normalizedTarget;
+      if (transport !== 'p2p' && transport !== 'airgap') {
+        saveStoredConnection(normalizedTarget);
+      }
+
+      if (transport === 'airgap') {
+        setConnectionState('connected');
+        setConnectionMessage('');
+        return;
+      }
+
+      setConnectionState(isReconnect ? 'reconnecting' : 'connecting');
+      setConnectionMessage('');
+
+      if (transport === 'p2p' && normalizedTarget.role === 'master') {
+        const manager = new HotspotP2PHostManager(
+          normalizedTarget.sessionId,
+          lightingRef.current,
+          (msg) => {
+            lastActivityAtRef.current = Date.now();
+            handleServerMessage(
+              msg,
+              (reply) => manager.sendMessage(reply),
+              normalizedTarget
+            );
+          },
+          (connected, message) => {
+            setConnectionState(connected ? 'connected' : 'disconnected');
+            setConnectionMessage(message);
+          }
+        );
+        p2pHostRef.current = manager;
+        setP2pHostManager(manager);
+        return;
+      }
 
       if (transport === 'relay') {
         let currentRelay: RelaySocketLike | null = null;
@@ -384,6 +600,11 @@ export default function App() {
             lastActivityAtRef.current = Date.now();
             setConnectionState('connected');
             setConnectionMessage('');
+            if (normalizedTarget.role === 'audience' && currentRelay) {
+              triggerNtpSyncBurst((r) =>
+                currentRelay ? currentRelay.sendMessage(r) : false
+              );
+            }
           } else {
             if (manualDisconnectRef.current || !activeConnRef.current) {
               setConnectionState('disconnected');
@@ -410,8 +631,11 @@ export default function App() {
             (msg) => {
               if (relayRef.current !== currentRelay) return;
               lastActivityAtRef.current = Date.now();
-              handleServerMessage(msg, (reply) =>
-                currentRelay ? currentRelay.sendMessage(reply) : false
+              handleServerMessage(
+                msg,
+                (reply) =>
+                  currentRelay ? currentRelay.sendMessage(reply) : false,
+                normalizedTarget
               );
             },
             onRelayStatus
@@ -427,12 +651,27 @@ export default function App() {
             (msg) => {
               if (relayRef.current !== currentRelay) return;
               lastActivityAtRef.current = Date.now();
-              handleServerMessage(msg, (reply) =>
-                currentRelay ? currentRelay.sendMessage(reply) : false
+              handleServerMessage(
+                msg,
+                (reply) =>
+                  currentRelay ? currentRelay.sendMessage(reply) : false,
+                normalizedTarget
               );
             },
             onRelayStatus
           );
+
+          heartbeatTimerRef.current = window.setInterval(() => {
+            if (relayRef.current === currentRelay && currentRelay?.isConnected()) {
+              const t0 = syncEngine.getLocalNow();
+              currentRelay.sendMessage({
+                type: 'ping',
+                ts: t0,
+                t0,
+                clientId: syncClientIdRef.current,
+              });
+            }
+          }, 4000);
         }
         relayRef.current = currentRelay;
         return;
@@ -481,6 +720,7 @@ export default function App() {
           );
         }
 
+        const pingIntervalMs = target.role === 'audience' ? 4000 : 8000;
         heartbeatTimerRef.current = window.setInterval(() => {
           if (wsRef.current !== ws) return;
           if (ws.readyState === WebSocket.OPEN) {
@@ -492,14 +732,17 @@ export default function App() {
               }
               return;
             }
+            const t0 = syncEngine.getLocalNow();
             ws.send(
               JSON.stringify({
                 type: 'ping',
-                ts: Date.now(),
+                ts: t0,
+                t0,
+                clientId: syncClientIdRef.current,
               } satisfies ClientWsMessage)
             );
           }
-        }, 8000);
+        }, pingIntervalMs);
       };
 
       ws.onmessage = (event) => {
@@ -517,13 +760,17 @@ export default function App() {
           return;
         }
 
-        handleServerMessage(msg, (reply) => {
-          if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify(reply));
-            return true;
-          }
-          return false;
-        });
+        handleServerMessage(
+          msg,
+          (reply) => {
+            if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify(reply));
+              return true;
+            }
+            return false;
+          },
+          normalizedTarget
+        );
       };
 
       ws.onerror = () => {
@@ -552,25 +799,45 @@ export default function App() {
         }, delayMs);
       };
     },
-    [clearTimers, closeSocketOnly]
+    [clearTimers, closeTransportsOnly, handleServerMessage, triggerNtpSyncBurst]
   );
 
-  // Instant reconnect on mobile wake / tab visibility / network recovery
+  // Instant reconnect & NTP sync burst on mobile wake / tab visibility / network recovery
   useEffect(() => {
     const verifyOrReconnect = () => {
       const target = activeConnRef.current;
       if (!target || manualDisconnectRef.current) return;
 
+      if (target.transport === 'airgap') return;
+
+      if (target.transport === 'p2p') {
+        if (target.role === 'audience' && p2pGuestRef.current) {
+          if (p2pGuestRef.current.isConnected()) {
+            triggerNtpSyncBurst((r) => p2pGuestRef.current!.sendMessage(r));
+          } else {
+            setConnectionState('disconnected');
+            setConnectionMessage('Host P2P link dropped. Running on local drift.');
+          }
+        }
+        return;
+      }
+
       if (target.transport === 'relay') {
         if (!relayRef.current || !relayRef.current.isConnected()) {
           reconnectAttemptRef.current = 0;
           connectWebSocket(target, true);
+        } else if (target.role === 'audience') {
+          triggerNtpSyncBurst((r) => relayRef.current!.sendMessage(r));
         }
         return;
       }
 
       const ws = wsRef.current;
-      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+      if (
+        !ws ||
+        ws.readyState === WebSocket.CLOSED ||
+        ws.readyState === WebSocket.CLOSING
+      ) {
         reconnectAttemptRef.current = 0;
         connectWebSocket(target, true);
         return;
@@ -578,11 +845,29 @@ export default function App() {
 
       if (ws.readyState === WebSocket.OPEN) {
         const sentAt = Date.now();
-        try {
-          ws.send(JSON.stringify({ type: 'ping', ts: sentAt } satisfies ClientWsMessage));
-        } catch {
-          connectWebSocket(target, true);
-          return;
+        if (target.role === 'audience') {
+          triggerNtpSyncBurst((r) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify(r));
+              return true;
+            }
+            return false;
+          });
+        } else {
+          try {
+            const t0 = syncEngine.getLocalNow();
+            ws.send(
+              JSON.stringify({
+                type: 'ping',
+                ts: t0,
+                t0,
+                clientId: syncClientIdRef.current,
+              } satisfies ClientWsMessage)
+            );
+          } catch {
+            connectWebSocket(target, true);
+            return;
+          }
         }
 
         if (wakeProbeTimerRef.current !== null) {
@@ -615,7 +900,7 @@ export default function App() {
       window.removeEventListener('focus', verifyOrReconnect);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [connectWebSocket]);
+  }, [connectWebSocket, triggerNtpSyncBurst]);
 
   // Detect QR join URL parameter (?join=LMR-XXXXXXXX&server=...&mode=relay), restore active tab session, and fetch public URL
   useEffect(() => {
@@ -653,6 +938,8 @@ export default function App() {
           preservedMasterRef.current = {
             sessionId: stored.sessionId,
             masterToken: stored.masterToken,
+            transport: stored.transport,
+            connectionTier: stored.connectionTier,
           };
           setScreen('master');
           connectWebSocket(stored, true);
@@ -666,9 +953,9 @@ export default function App() {
     }
 
     return () => {
-      closeSocketOnly(true);
+      closeTransportsOnly(true);
     };
-  }, [closeSocketOnly, connectWebSocket]);
+  }, [closeTransportsOnly, connectWebSocket]);
 
   const handleOpenSetup = (preselectedMode?: OperatingMode) => {
     if (preselectedMode) {
@@ -682,10 +969,12 @@ export default function App() {
     showName,
     venue,
     mode,
+    connectionTier: selectedTier,
   }: {
     showName: string;
     venue: string;
     mode: OperatingMode;
+    connectionTier: ConnectionTier;
   }) => {
     if (mode === 'autonomous') {
       setAutonomousState((prev) => ({
@@ -697,8 +986,81 @@ export default function App() {
       return;
     }
 
-    setCreatingSession(true);
+    setConnectionTier(selectedTier);
     setSetupError('');
+
+    if (selectedTier === 'local_p2p') {
+      const p2pId = `P2P-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+      const p2pToken = `MT-${Math.random().toString(36).slice(2, 12).toUpperCase()}`;
+      const now = syncEngine.getLocalNow();
+      const initialP2PLighting: LightingSyncState = {
+        ...lightingRef.current,
+        showName: showName.trim() || 'Party Sync',
+        venue: venue.trim() || 'Hotspot LAN',
+        status: 'playing',
+        syncEpoch: now,
+        anchorTime: now,
+        updatedAt: Date.now(),
+      };
+      preservedMasterRef.current = {
+        sessionId: p2pId,
+        masterToken: p2pToken,
+        transport: 'p2p',
+        connectionTier: 'local_p2p',
+      };
+      setSessionId(p2pId);
+      setLighting(initialP2PLighting);
+      setParticipants([]);
+      setScreen('master');
+      connectWebSocket({
+        role: 'master',
+        transport: 'p2p',
+        connectionTier: 'local_p2p',
+        sessionId: p2pId,
+        masterToken: p2pToken,
+      });
+      return;
+    }
+
+    if (selectedTier === 'offline_airgap') {
+      closeTransportsOnly(true);
+      syncEngine.reset();
+      syncEngine.setHostAuthority(true);
+      const now = syncEngine.getLocalNow();
+      const airGapId = 'AIR-GAP';
+      const airToken = 'AIR-HOST';
+      const initialAirLighting: LightingSyncState = {
+        ...lightingRef.current,
+        showName: showName.trim() || 'Air-Gap Show',
+        venue: venue.trim() || 'Offline Venue',
+        status: 'playing',
+        syncEpoch: now,
+        anchorTime: now,
+        updatedAt: Date.now(),
+      };
+      activeConnRef.current = {
+        role: 'master',
+        transport: 'airgap',
+        connectionTier: 'offline_airgap',
+        sessionId: airGapId,
+        masterToken: airToken,
+      };
+      preservedMasterRef.current = {
+        sessionId: airGapId,
+        masterToken: airToken,
+        transport: 'airgap',
+        connectionTier: 'offline_airgap',
+      };
+      setSessionId(airGapId);
+      setLighting(initialAirLighting);
+      setParticipants([]);
+      setConnectionState('connected');
+      setConnectionMessage('');
+      setScreen('master');
+      return;
+    }
+
+    setCreatingSession(true);
     try {
       const created = await createServerSession({
         showName,
@@ -716,15 +1078,21 @@ export default function App() {
         sessionId: created.sessionId,
         masterToken: created.masterToken,
         transport: created.transport,
+        connectionTier: 'online_relay',
       };
       setSessionId(created.sessionId);
-      setLighting(created.lighting);
+      setLighting({
+        ...created.lighting,
+        anchorTime:
+          created.lighting.anchorTime ?? created.lighting.syncEpoch ?? Date.now(),
+      });
       setParticipants([]);
       setScreen('master');
 
       connectWebSocket({
         role: 'master',
         transport: created.transport,
+        connectionTier: 'online_relay',
         sessionId: created.sessionId,
         masterToken: created.masterToken,
       });
@@ -752,9 +1120,11 @@ export default function App() {
     setJoinModalOpen(false);
     preservedMasterRef.current = null;
     setAudienceReturnScreen('home');
+    setConnectionTier('online_relay');
     setSessionId(targetSessionId);
     setAudienceDeviceName(deviceName);
     setParticipantId('');
+    setHostBrightnessOverride(null);
     if (!waitForJoinConfirmation) {
       setScreen('audience');
     }
@@ -762,25 +1132,175 @@ export default function App() {
     connectWebSocket({
       role: 'audience',
       transport: shouldUseRelayMode() ? 'relay' : 'server',
+      connectionTier: 'online_relay',
       sessionId: targetSessionId,
       deviceName,
     });
   };
 
+  const handleJoinP2POffer = async ({
+    offerToken,
+    deviceName,
+  }: {
+    offerToken: string;
+    deviceName: string;
+  }): Promise<{ sessionId: string; answerToken: string }> => {
+    closeTransportsOnly(true);
+    syncEngine.reset();
+    syncEngine.setHostAuthority(false);
+    preservedMasterRef.current = null;
+    setAudienceReturnScreen('home');
+    setConnectionTier('local_p2p');
+    setActiveSessionTransport('p2p');
+
+    const guestClient = new HotspotP2PGuestClient();
+    p2pGuestRef.current = guestClient;
+
+    const connTarget: ActiveConnectionSession = {
+      role: 'audience',
+      transport: 'p2p',
+      connectionTier: 'local_p2p',
+      sessionId: 'P2P',
+      deviceName,
+    };
+    activeConnRef.current = connTarget;
+
+    const res = await guestClient.acceptHostOfferAndCreateAnswer({
+      offerToken,
+      deviceName,
+      onServerMessage: (msg) => {
+        lastActivityAtRef.current = Date.now();
+        handleServerMessage(
+          msg,
+          (reply) => guestClient.sendMessage(reply),
+          activeConnRef.current
+        );
+      },
+      onStatusChange: (connected, message) => {
+        setConnectionState(connected ? 'connected' : 'disconnected');
+        setConnectionMessage(message);
+        if (connected) {
+          setJoinModalOpen(false);
+          setScreen('audience');
+          heartbeatTimerRef.current = window.setInterval(() => {
+            if (p2pGuestRef.current && p2pGuestRef.current.isConnected()) {
+              const t0 = syncEngine.getLocalNow();
+              p2pGuestRef.current.sendMessage({
+                type: 'ping',
+                ts: t0,
+                t0,
+                clientId: syncClientIdRef.current,
+              });
+            }
+          }, 3000);
+        }
+      },
+    });
+
+    connTarget.sessionId = res.sessionId;
+    setSessionId(res.sessionId);
+    setAudienceDeviceName(deviceName || 'P2P Guest');
+    return res;
+  };
+
+  const handleJoinAirGap = ({
+    preset,
+    deviceName,
+    zone,
+  }: {
+    preset: AirGapPresetTokenPayload;
+    deviceName: string;
+    zone: GroupId;
+  }) => {
+    closeTransportsOnly(true);
+    syncEngine.reset();
+    syncEngine.setHostAuthority(false);
+    preservedMasterRef.current = null;
+    setJoinModalOpen(false);
+    setAudienceReturnScreen('home');
+    setConnectionTier('offline_airgap');
+    setActiveSessionTransport('airgap');
+    const anchor = syncEngine.lockAirGapAnchor();
+
+    activeConnRef.current = {
+      role: 'audience',
+      transport: 'airgap',
+      connectionTier: 'offline_airgap',
+      sessionId: 'AIR-GAP',
+      deviceName,
+    };
+
+    setSessionId('AIR-GAP');
+    setParticipantId('AIR-LOCAL');
+    setAudienceDeviceName(deviceName || 'Air-Gap Node');
+    setAssignedGroup(zone);
+    setHostBrightnessOverride(null);
+    setLighting((prev) => ({
+      ...prev,
+      showName: preset.showName || 'Air-Gap Show',
+      venue: 'Zero-Data Mode',
+      status: 'playing',
+      templateId: preset.templateId,
+      colorId: preset.colorId,
+      customHex: preset.customHex,
+      bpm: preset.bpm,
+      rhythm: preset.rhythm,
+      intensity: preset.intensity,
+      syncEpoch: anchor,
+      anchorTime: anchor,
+      updatedAt: Date.now(),
+    }));
+    setConnectionState('connected');
+    setConnectionMessage('');
+    setScreen('audience');
+  };
+
   const handleMasterUpdateLighting = (patch: Partial<LightingSyncState>) => {
-    setLighting((prev) => ({ ...prev, ...patch, updatedAt: Date.now() }));
+    const prev = lightingRef.current;
+    const now = syncEngine.getSyncedNow();
+    const leadMs = patch.leadTimeMs ?? prev.leadTimeMs ?? 150;
+    const targetTime = now + leadMs;
+
+    const shouldReanchor =
+      patch.anchorTime !== undefined ||
+      patch.syncEpoch !== undefined ||
+      (patch.status === 'playing' && prev.status !== 'playing') ||
+      (typeof patch.bpm === 'number' && patch.bpm !== prev.bpm);
+
+    const nextAnchor =
+      patch.anchorTime ??
+      patch.syncEpoch ??
+      (shouldReanchor ? targetTime : prev.anchorTime ?? prev.syncEpoch ?? now);
+
+    const enrichedPatch: Partial<LightingSyncState> = {
+      ...patch,
+      anchorTime: nextAnchor,
+      syncEpoch: nextAnchor,
+      targetTime,
+    };
+
+    setLighting((current) => ({
+      ...current,
+      ...enrichedPatch,
+      updatedAt: Date.now(),
+    }));
+
     const conn = activeConnRef.current;
-    if (conn?.role === 'master' && conn.masterToken) {
+    if (
+      conn?.role === 'master' &&
+      conn.masterToken &&
+      conn.transport !== 'airgap'
+    ) {
       const sent = sendWsMessage({
         type: 'master:update',
         sessionId: conn.sessionId,
         masterToken: conn.masterToken,
-        patch,
+        patch: enrichedPatch,
       });
       if (!sent) {
         pendingMasterPatchRef.current = {
           ...(pendingMasterPatchRef.current || {}),
-          ...patch,
+          ...enrichedPatch,
         };
       }
     }
@@ -788,12 +1308,19 @@ export default function App() {
 
   const handleEmitHostBeat = (detectedBpm?: number | null) => {
     const conn = activeConnRef.current;
-    if (conn?.role === 'master' && conn.masterToken) {
+    if (
+      conn?.role === 'master' &&
+      conn.masterToken &&
+      conn.transport !== 'airgap'
+    ) {
+      const targetTime =
+        syncEngine.getSyncedNow() + (lightingRef.current.leadTimeMs ?? 150);
       sendWsMessage({
         type: 'master:beat',
         sessionId: conn.sessionId,
         masterToken: conn.masterToken,
         detectedBpm,
+        targetTime,
       });
     }
   };
@@ -828,14 +1355,19 @@ export default function App() {
 
   const handleCloseMasterSession = () => {
     const conn = activeConnRef.current;
-    if (conn?.role === 'master' && conn.masterToken) {
+    if (
+      conn?.role === 'master' &&
+      conn.masterToken &&
+      conn.transport !== 'airgap'
+    ) {
       sendWsMessage({
         type: 'master:close_session',
         sessionId: conn.sessionId,
         masterToken: conn.masterToken,
       });
     }
-    closeSocketOnly(true);
+    closeTransportsOnly(true);
+    syncEngine.reset();
     saveStoredConnection(null);
     pendingMasterPatchRef.current = null;
     activeConnRef.current = null;
@@ -853,19 +1385,25 @@ export default function App() {
         sessionId: conn.sessionId,
         masterToken: conn.masterToken,
         transport: conn.transport,
+        connectionTier: conn.connectionTier,
       };
     }
 
     setAudienceReturnScreen('master');
     setScreen('audience');
-    if (conn?.transport === 'relay') {
-      // Keep the Host relay alive in the background so connected guests remain synced during local preview
+    if (
+      conn?.transport === 'relay' ||
+      conn?.transport === 'p2p' ||
+      conn?.transport === 'airgap'
+    ) {
+      // Keep the Host relay/P2P/Air-Gap controller alive while previewing Guest view
       setAudienceDeviceName('Host Preview');
       return;
     }
     connectWebSocket({
       role: 'audience',
       transport: conn?.transport,
+      connectionTier: conn?.connectionTier,
       sessionId,
       deviceName: 'Host Preview',
     });
@@ -878,7 +1416,12 @@ export default function App() {
       preservedMasterRef.current !== null
     ) {
       const masterCreds = preservedMasterRef.current;
-      if (conn?.role === 'master' && masterCreds.transport === 'relay') {
+      if (
+        conn?.role === 'master' &&
+        (masterCreds.transport === 'relay' ||
+          masterCreds.transport === 'p2p' ||
+          masterCreds.transport === 'airgap')
+      ) {
         setScreen('master');
         return;
       }
@@ -894,12 +1437,13 @@ export default function App() {
           participantToken: conn.participantToken,
         });
       }
-      closeSocketOnly(true);
+      closeTransportsOnly(true);
       activeConnRef.current = null;
       setScreen('master');
       connectWebSocket({
         role: 'master',
         transport: masterCreds.transport,
+        connectionTier: masterCreds.connectionTier,
         sessionId: masterCreds.sessionId,
         masterToken: masterCreds.masterToken,
       });
@@ -919,7 +1463,8 @@ export default function App() {
       });
     }
 
-    closeSocketOnly(true);
+    closeTransportsOnly(true);
+    syncEngine.reset();
     activeConnRef.current = null;
     saveStoredConnection(null);
     setConnectionState('idle');
@@ -961,6 +1506,7 @@ export default function App() {
           initialShowName={lighting.showName}
           initialVenue={lighting.venue}
           initialMode={setupPreferredMode}
+          initialTier={connectionTier}
           isCreating={creatingSession}
           errorMessage={setupError}
           onBack={() => setScreen('home')}
@@ -973,6 +1519,8 @@ export default function App() {
         <MasterDashboard
           sessionId={sessionId}
           publicAppUrl={publicAppUrl}
+          connectionTier={connectionTier}
+          p2pHostManager={p2pHostManager}
           lighting={lighting}
           participants={participants}
           connectionState={connectionState}
@@ -1004,7 +1552,7 @@ export default function App() {
             setQrJoinSessionId(nextId);
           }}
           onBackHome={() => {
-            closeSocketOnly(true);
+            closeTransportsOnly(true);
             setConnectionState('idle');
             setConnectionMessage('');
             setScreen('home');
@@ -1018,10 +1566,13 @@ export default function App() {
           participantId={participantId}
           deviceName={audienceDeviceName}
           assignedGroup={assignedGroup}
+          connectionTier={connectionTier}
+          hostBrightnessOverride={hostBrightnessOverride}
           lighting={lighting}
           beatTick={audienceBeatTick}
           connectionState={connectionState}
           statusMessage={connectionMessage}
+          onChangeLocalZone={setAssignedGroup}
           onLeaveShow={handleLeaveAudience}
           onReconnect={handleManualReconnect}
         />
@@ -1041,19 +1592,23 @@ export default function App() {
         initialSessionId={joinInitialSessionId}
         onClose={() => setJoinModalOpen(false)}
         onJoinSession={handleJoinAudienceSession}
+        onJoinP2POffer={handleJoinP2POffer}
+        onJoinAirGap={handleJoinAirGap}
       />
 
-      <SettingsModal
-        isOpen={settingsModalOpen}
-        settings={settings}
-        onUpdateSettings={setSettings}
-        onResetDefaults={handleResetDefaults}
-        onOpenVersionNotes={() => {
-          setSettingsModalOpen(false);
-          setVersionNotesOpen(true);
-        }}
-        onClose={() => setSettingsModalOpen(false)}
-      />
+      {screen !== 'audience' && (
+        <SettingsModal
+          isOpen={settingsModalOpen}
+          settings={settings}
+          onUpdateSettings={setSettings}
+          onResetDefaults={handleResetDefaults}
+          onOpenVersionNotes={() => {
+            setSettingsModalOpen(false);
+            setVersionNotesOpen(true);
+          }}
+          onClose={() => setSettingsModalOpen(false)}
+        />
+      )}
 
       <VersionNotesModal
         isOpen={versionNotesOpen}

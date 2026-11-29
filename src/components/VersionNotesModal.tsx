@@ -40,14 +40,12 @@ export function VersionNotesModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="version-notes-title"
     >
-      <div className="w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl bg-[#11131A] border border-white/15 p-5 sm:p-6 space-y-5 max-h-[90vh] flex flex-col">
-        <div className="w-10 h-1 rounded-full bg-white/20 mx-auto sm:hidden shrink-0" />
-
+      <div className="w-full sm:max-w-2xl rounded-2xl bg-[#11131A] border border-white/15 p-4 sm:p-6 space-y-4 max-h-full flex flex-col shadow-2xl shadow-black/70">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">

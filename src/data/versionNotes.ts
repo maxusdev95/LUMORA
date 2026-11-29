@@ -2,6 +2,31 @@ import { VersionNote } from '../types/lumora';
 
 export const VERSION_NOTES: VersionNote[] = [
   {
+    version: 'v0.4.0',
+    date: '2026-11-29',
+    title: 'SyncEngine NTP Timing, Multi-Tier Offline P2P/Air-Gap & Strict Host/Guest UI',
+    status: 'Release Complete',
+    summary:
+      'Upgraded LUMORA with deterministic NTP clock-offset calibration (SyncEngine), future-scheduled cues, distinct dark-venue Host Cockpit vs. 95%+ full-bleed Guest Light Node with strict role isolation, Local Hotspot WebRTC QR P2P pairing, and 100% zero-data Offline Air-Gap acoustic/optical sync.',
+    completedFeatures: [
+      'Deterministic SyncEngine: 4-timestamp NTP ping/pong offset estimation (8-sample lowest-RTT rolling window), future targetTime cue scheduling aligned to requestAnimationFrame, WakeLock + visibilitychange sync bursts, and shared anchorTime + spatial zoneCoord crowd-wave math',
+      'Strict Host vs. Guest UI Isolation: launch screen separates Host a Show from Join as Guest; Guest screens stay locked in a 95%+ full-bleed light node with 2-second hold-to-unlock corner status pill, 100% brightness prompt, Front/Mid/Back zone selection, and zero access to Host or Settings UI',
+      'Host Show Controller Cockpit: dark obsidian palette, Connection Mode badge (ONLINE RELAY / LOCAL HOTSPOT P2P / OFFLINE AIR-GAP), average room latency readout (±ms), 1-tap QR + room code modal, Quick Scene Presets (Solid, Pulse, Strobe, Wave, 3-2-1), Cue Lead Buffer & Crowd Wave sliders, and haptic hold-to-trigger Strobe & Blackout controls',
+      '3-Tier Multi-Network & 100% Offline Operation: Online Relay (WS/MQTT), Local Hotspot P2P (serverless WebRTC RTCDataChannel via compressed Offer/Answer QR), Offline Air-Gap (offline LMRAIR1 QR + 3-2-1 Web Audio chirp & AnalyserNode mic detector + ±10ms edge nudge), and offline-first Workbox PWA precache',
+    ],
+    partiallyImplemented: [
+      'Hardware LED torch control works on Android Chrome over HTTPS; Apple iOS Safari/WebKit restricts web camera LED flash access platform-wide',
+    ],
+    simulatedPlaceholders: [],
+    knownIssues: [],
+    testsPerformed: [
+      'npm run lint (tsc --noEmit), npm run build (vite build), live WS NTP t0/t1/t2/t3 handshake test, and mobile headless browser verification — Pending',
+    ],
+    nextObjectives: [
+      'Deploy static bundle to GitHub Pages and verify live multi-phone NTP, Hotspot P2P QR pairing, and Offline Air-Gap sync',
+    ],
+  },
+  {
     version: 'v0.3.19',
     date: '2026-11-28',
     title: 'Pinch-Zoom Lock, Camera QR Scanner, Compact Settings & LUMORA Home Icon',

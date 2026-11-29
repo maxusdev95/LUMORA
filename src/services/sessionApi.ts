@@ -9,7 +9,47 @@ import {
   generateRelayCredentials,
 } from './serverlessRelay';
 
-export type SessionTransport = 'server' | 'relay';
+export type SessionTransport = 'server' | 'relay' | 'p2p' | 'airgap';
+
+export interface AirGapPresetTokenPayload {
+  v: 1;
+  showName: string;
+  templateId: string;
+  colorId: string;
+  customHex: string;
+  bpm: number;
+  rhythm: RhythmDivision;
+  intensity: number;
+}
+
+export function encodeAirGapPresetToken(p: AirGapPresetTokenPayload): string {
+  const json = JSON.stringify(p);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return `LMRAIR1:${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+}
+
+export function decodeAirGapPresetToken(raw: string): AirGapPresetTokenPayload | null {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('LMRAIR1:')) return null;
+  try {
+    const str = trimmed.slice('LMRAIR1:'.length);
+    const padded =
+      str.replace(/-/g, '+').replace(/_/g, '/') +
+      '==='.slice((str.length + 3) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as AirGapPresetTokenPayload;
+    if (parsed && parsed.v === 1 && typeof parsed.bpm === 'number') {
+      return parsed;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 const BACKEND_URL_STORAGE_KEY = 'lumora_backend_url_v1';
 let activeSessionTransport: SessionTransport = 'server';
@@ -264,6 +304,9 @@ function buildRelayInitialLighting(initial: {
     torchEnabled: false,
     strobeBoost: 0,
     syncEpoch: now,
+    anchorTime: now,
+    leadTimeMs: 150,
+    waveSpanMs: 450,
     gradientStyle: 'linear',
     gradientDirection: 'forward',
     gradientBehavior: 'glide',

@@ -73,6 +73,7 @@ interface ServerParticipant {
   groupId: GroupId;
   status: 'connected' | 'disconnected';
   screenBrightness: number | null;
+  rttMs: number | null;
   joinedAt: number;
   lastSeenAt: number;
   socket: WebSocket | null;
@@ -147,6 +148,7 @@ function toParticipantList(session: ServerSession): ParticipantInfo[] {
       groupId: p.groupId,
       status: p.status,
       screenBrightness: p.screenBrightness,
+      rttMs: p.rttMs,
       joinedAt: p.joinedAt,
       lastSeenAt: p.lastSeenAt,
     }));
@@ -282,6 +284,38 @@ function applyLightingPatch(
     Number.isFinite(patch.syncEpoch)
   ) {
     next.syncEpoch = patch.syncEpoch;
+  }
+  if (
+    typeof patch.anchorTime === 'number' &&
+    Number.isFinite(patch.anchorTime)
+  ) {
+    next.anchorTime = patch.anchorTime;
+  }
+  if (
+    typeof patch.targetTime === 'number' &&
+    Number.isFinite(patch.targetTime)
+  ) {
+    next.targetTime = patch.targetTime;
+  }
+  if (
+    typeof patch.leadTimeMs === 'number' &&
+    Number.isFinite(patch.leadTimeMs)
+  ) {
+    next.leadTimeMs = Math.max(40, Math.min(500, Math.round(patch.leadTimeMs)));
+  }
+  if (
+    typeof patch.waveSpanMs === 'number' &&
+    Number.isFinite(patch.waveSpanMs)
+  ) {
+    next.waveSpanMs = Math.max(100, Math.min(3000, Math.round(patch.waveSpanMs)));
+  }
+  if (
+    typeof patch.cueType === 'string' &&
+    ['solid_drop', 'bpm_pulse', 'strobe_burst', 'crowd_wave', 'countdown'].includes(
+      patch.cueType
+    )
+  ) {
+    next.cueType = patch.cueType;
   }
   if (
     patch.gradientStyle &&
@@ -574,7 +608,16 @@ async function startServer() {
       }
 
       if (msg.type === 'ping') {
-        sendJson(ws, { type: 'pong', ts: msg.ts });
+        const t1 = Date.now();
+        const t2 = Date.now();
+        sendJson(ws, {
+          type: 'pong',
+          ts: msg.ts,
+          t0: typeof msg.t0 === 'number' ? msg.t0 : msg.ts,
+          t1,
+          t2,
+          clientId: msg.clientId,
+        });
         return;
       }
 
@@ -784,10 +827,28 @@ async function startServer() {
             type: 'session:beat',
             sessionId,
             ts: Date.now(),
+            targetTime:
+              typeof msg.targetTime === 'number' && Number.isFinite(msg.targetTime)
+                ? msg.targetTime
+                : Date.now() + (session.lighting.leadTimeMs ?? 150),
             detectedBpm: clampedBpm,
           });
           return;
         }
+      }
+
+      if (msg.type === 'client:latency') {
+        const sessionId = normalizeSessionId(msg.sessionId);
+        const session = sessions.get(sessionId);
+        if (!session) return;
+        const participant = session.participants.get(msg.participantId);
+        if (!participant) return;
+        if (typeof msg.rttMs === 'number' && Number.isFinite(msg.rttMs)) {
+          participant.rttMs = Math.max(0, Math.min(5000, Math.round(msg.rttMs)));
+          participant.lastSeenAt = Date.now();
+          notifyMasterParticipants(session);
+        }
+        return;
       }
 
       if (msg.type === 'audience:join') {
@@ -877,6 +938,7 @@ async function startServer() {
             groupId: defaultGroup,
             status: 'connected',
             screenBrightness: null,
+            rttMs: null,
             joinedAt: now,
             lastSeenAt: now,
             socket: ws,

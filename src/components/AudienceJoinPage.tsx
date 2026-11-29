@@ -94,9 +94,9 @@ export function AudienceJoinPage({
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe">
-      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
-        <div className="max-w-md mx-auto h-full px-4 flex items-center justify-between gap-3">
+    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pb-safe">
+      <header className="sticky top-0 z-30 pt-safe border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
+        <div className="max-w-md mx-auto h-12 px-4 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBackHome}

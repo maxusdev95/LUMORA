@@ -230,10 +230,10 @@ export function AutonomousScreen({
       : 'Idle';
 
   return (
-    <div className="min-h-[100dvh] pt-safe pb-safe flex flex-col bg-[#06060B] text-slate-100">
+    <div className="min-h-[100dvh] pb-safe flex flex-col bg-[#06060B] text-slate-100">
       {/* Header */}
-      <header className="sticky top-0 z-30 h-12 border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
-        <div className="max-w-4xl mx-auto h-full px-3 sm:px-5 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-30 pt-safe border-b border-white/10 bg-[#06060B]/95 backdrop-blur-md">
+        <div className="max-w-4xl mx-auto h-12 px-3 sm:px-5 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={handleExit}

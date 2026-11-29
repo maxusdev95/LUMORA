@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Maximize2, Minimize2, Play, Square } from 'lucide-react';
+import { syncEngine } from '../engine/syncEngine';
 import {
   ColorBehavior,
   GradientBehavior,
@@ -50,6 +51,9 @@ interface LightOutputPreviewProps {
   intensity: number;
   strobeBoost?: number;
   syncEpoch?: number;
+  anchorTime?: number;
+  zoneCoord?: number;
+  waveSpanMs?: number;
   gradientStyle?: GradientStyle;
   gradientDirection?: GradientDirection;
   gradientBehavior?: GradientBehavior;
@@ -58,6 +62,7 @@ interface LightOutputPreviewProps {
   compact?: boolean;
   dockedBar?: boolean;
   tall?: boolean;
+  fillContainer?: boolean;
   allowFullscreen?: boolean;
   label?: string;
   sublabel?: string;
@@ -183,6 +188,9 @@ export function LightOutputPreview({
   intensity,
   strobeBoost = 0,
   syncEpoch = 0,
+  anchorTime,
+  zoneCoord = 0,
+  waveSpanMs = 450,
   gradientStyle = 'linear',
   gradientDirection = 'forward',
   gradientBehavior = 'glide',
@@ -191,6 +199,7 @@ export function LightOutputPreview({
   compact = false,
   dockedBar = false,
   tall = false,
+  fillContainer = false,
   allowFullscreen = true,
   label,
   sublabel,
@@ -220,9 +229,19 @@ export function LightOutputPreview({
   velocityRef.current = velocity;
   const gradBehaviorRef = useRef(gradientBehavior);
   gradBehaviorRef.current = gradientBehavior;
-  const gradPhaseRef = useRef(0);
-  const hypnoHueRef = useRef(0);
-  const smoothHueRef = useRef(0);
+  const flashDurationRef = useRef(flashDurationMs);
+  flashDurationRef.current = flashDurationMs;
+  const flashEnabledRef = useRef(flashEnabled);
+  flashEnabledRef.current = flashEnabled;
+  const templatePatternRef = useRef(templatePattern);
+  templatePatternRef.current = templatePattern;
+  const zoneCoordRef = useRef(zoneCoord);
+  zoneCoordRef.current = zoneCoord;
+  const waveSpanRef = useRef(waveSpanMs);
+  waveSpanRef.current = waveSpanMs;
+  const effectiveAnchor = anchorTime ?? syncEpoch ?? 0;
+  const anchorRef = useRef(effectiveAnchor);
+  anchorRef.current = effectiveAnchor;
 
   const scheduleToggleAutoHide = useCallback(() => {
     setToggleVisible(true);
@@ -281,19 +300,7 @@ export function LightOutputPreview({
     });
   };
 
-  // Manual Resync epoch aligns phase back to Beat 1 immediately
-  useEffect(() => {
-    if (!syncEpoch) return;
-    setPulsePhase(0);
-    setHyperPhase(0);
-    gradPhaseRef.current = 0;
-    setGradPhase(0);
-    hypnoHueRef.current = 0;
-    setHypnoHue(0);
-    smoothHueRef.current = 0;
-    setSmoothHue(0);
-  }, [syncEpoch]);
-
+  // Deterministic rAF Engine: computes phase from (localNow + NTP theta) - anchorTime
   const isRgbMode = lightCategory === 'rgb';
   const isGradientMode =
     !isRgbMode &&
@@ -301,150 +308,158 @@ export function LightOutputPreview({
   const isRgbHypnotize = isRgbMode && rgbMode === 'hypnotize';
   const isRgbHyper = isRgbMode && rgbMode === 'hyper';
   const isRgbSmooth = isRgbMode && rgbMode === 'smooth';
-
-  // Smooth rAF strobe oscillator when momentary Strobe fader is held (> 0) — disabled in non-flashing Smooth RGB
   const isStrobeBoosted = !blackout && strobeBoost > 0 && !isRgbSmooth;
+
   useEffect(() => {
-    if (!isStrobeBoosted) {
+    if (blackout || (!active && !isStrobeBoosted)) {
       setStrobeOn(false);
+      if (!reactiveOnly) {
+        setIsFlashing(false);
+      }
       return;
     }
 
     let rafId = 0;
-    let lastTime = performance.now();
-    let phase = 0;
-    let prevOn = true;
-    setStrobeOn(true);
 
-    const tick = (now: number) => {
-      const dt = Math.min(80, now - lastTime);
-      lastTime = now;
+    const renderFrame = () => {
       const boost = strobeBoostRef.current;
-      if (blackoutRef.current || boost <= 0) {
+      const curBlackout = blackoutRef.current;
+      const anchor = anchorRef.current;
+      const zCoord = zoneCoordRef.current;
+      const waveMs = templatePatternRef.current === 'wave' ? Math.max(200, waveSpanRef.current) : 0;
+
+      if (curBlackout) {
         setStrobeOn(false);
+        setIsFlashing(false);
         return;
       }
-      const hz = 3.5 + (boost / 100) * 16.5;
-      phase = (phase + (dt / 1000) * hz) % 1;
-      const on = phase < 0.4;
-      if (on !== prevOn) {
-        prevOn = on;
+
+      if (boost > 0 && !isRgbSmooth) {
+        const hz = 3.5 + (boost / 100) * 16.5;
+        const cycleMs = 1000 / hz;
+        const { cycleIndex, phase } = syncEngine.computePhase({
+          anchorTime: anchor,
+          cycleMs,
+          zoneCoord: zCoord,
+          waveSpanMs: waveMs,
+        });
+        const on = phase < 0.4;
         setStrobeOn(on);
-        if (on) {
-          setPulsePhase((p) => p + 1);
+        setPulsePhase(cycleIndex);
+        rafId = window.requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      setStrobeOn(false);
+
+      if (isGradientMode) {
+        const velMult = Math.max(0.2, Math.min(2.2, velocityRef.current / 100));
+        const cycleMs = Math.max(
+          260,
+          (getBeatIntervalMs(bpmRef.current, rhythmRef.current) * 2) / velMult
+        );
+        const { phase } = syncEngine.computePhase({
+          anchorTime: anchor,
+          cycleMs,
+          zoneCoord: zCoord,
+          waveSpanMs: waveMs,
+        });
+        const behavior = gradBehaviorRef.current;
+        let eased = phase;
+        if (behavior === 'surge') {
+          eased = (phase + 0.08 * Math.sin(phase * Math.PI * 2)) % 1;
+        } else if (behavior === 'breathe') {
+          eased = (phase - 0.06 * Math.sin(phase * Math.PI * 2) + 1) % 1;
+        }
+        setGradPhase(eased);
+        rafId = window.requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      if (isRgbHypnotize) {
+        const cycleMs = Math.max(
+          900,
+          getBeatIntervalMs(bpmRef.current, rhythmRef.current) * 4
+        );
+        const { phase } = syncEngine.computePhase({
+          anchorTime: anchor,
+          cycleMs,
+          zoneCoord: zCoord,
+          waveSpanMs: waveMs,
+        });
+        setHypnoHue(phase * 360);
+        rafId = window.requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      if (isRgbSmooth) {
+        const beatMs = getBeatIntervalMs(bpmRef.current, rhythmRef.current);
+        const strobeSpeedMult = 1 + (boost / 100) * 7;
+        const cycleMs = Math.max(200, (beatMs * 6) / strobeSpeedMult);
+        const { phase } = syncEngine.computePhase({
+          anchorTime: anchor,
+          cycleMs,
+          zoneCoord: zCoord,
+          waveSpanMs: waveMs,
+        });
+        setSmoothHue(phase * 360);
+        rafId = window.requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      if (!reactiveOnly && active) {
+        const beatMs = getBeatIntervalMs(bpmRef.current, rhythmRef.current);
+        const intervalMs = Math.max(90, isRgbHyper ? beatMs * 0.25 : beatMs);
+        const { cycleIndex, phase } = syncEngine.computePhase({
+          anchorTime: anchor,
+          cycleMs: intervalMs,
+          zoneCoord: zCoord,
+          waveSpanMs: waveMs,
+        });
+
+        setPulsePhase(cycleIndex);
+        if (isRgbHyper) {
+          setHyperPhase(cycleIndex);
+        }
+
+        if (!flashEnabledRef.current) {
+          setIsFlashing(true);
+        } else {
+          const dur = flashDurationRef.current;
+          const offDelay = isRgbHyper
+            ? Math.max(38, Math.min(intervalMs * 0.65, dur))
+            : templatePatternRef.current === 'glow' ||
+              templatePatternRef.current === 'wave'
+            ? intervalMs * 0.68
+            : Math.min(intervalMs * 0.62, Math.max(55, dur));
+          setIsFlashing(phase * intervalMs < offDelay);
         }
       }
-      rafId = window.requestAnimationFrame(tick);
+
+      rafId = window.requestAnimationFrame(renderFrame);
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    rafId = window.requestAnimationFrame(renderFrame);
     return () => {
       window.cancelAnimationFrame(rafId);
-      setStrobeOn(false);
     };
-  }, [isStrobeBoosted]);
+  }, [
+    active,
+    blackout,
+    reactiveOnly,
+    isStrobeBoosted,
+    isGradientMode,
+    isRgbHypnotize,
+    isRgbSmooth,
+    isRgbHyper,
+    effectiveAnchor,
+    bpm,
+    rhythm,
+    zoneCoord,
+    waveSpanMs,
+  ]);
 
-  // Continuous moving Gradient rAF loop (moving, NOT flashing; Beat = Speed + Behavior)
-
-  useEffect(() => {
-    if (blackout || !isGradientMode || !active) return;
-
-    let rafId = 0;
-    let lastTime = performance.now();
-
-    const tick = (now: number) => {
-      const dt = Math.min(80, now - lastTime);
-      lastTime = now;
-      const cycleMs = Math.max(
-        260,
-        getBeatIntervalMs(bpmRef.current, rhythmRef.current) * 2
-      );
-      const velocityMult = Math.max(0.2, Math.min(2.2, velocityRef.current / 100));
-      const baseStep = (dt / cycleMs) * velocityMult;
-      const p = gradPhaseRef.current;
-      const behavior = gradBehaviorRef.current;
-
-      let factor = 1;
-      if (behavior === 'surge') {
-        factor = 0.45 + 1.65 * Math.pow(Math.cos(Math.PI * p), 2);
-      } else if (behavior === 'breathe') {
-        factor = 0.4 + 1.2 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * p));
-      }
-
-      const nextPhase = (p + baseStep * factor) % 1;
-      gradPhaseRef.current = nextPhase;
-      setGradPhase(nextPhase);
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [blackout, isGradientMode, active]);
-
-  // Continuous smooth RGB Hypnotize rainbow trance loop
-  useEffect(() => {
-    if (blackout || !isRgbHypnotize || !active) return;
-
-    let rafId = 0;
-    let lastTime = performance.now();
-
-    const tick = (now: number) => {
-      const dt = Math.min(80, now - lastTime);
-      lastTime = now;
-      const cycleMs = Math.max(
-        900,
-        getBeatIntervalMs(bpmRef.current, rhythmRef.current) * 4
-      );
-      const degStep = (dt / cycleMs) * 360;
-      const nextHue = (hypnoHueRef.current + degStep) % 360;
-      hypnoHueRef.current = nextHue;
-      setHypnoHue(nextHue);
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [blackout, isRgbHypnotize, active]);
-
-  // Continuous non-flashing Smooth RGB hue loop (Beat, Rhythm, and Strobe change hue speed only)
-  useEffect(() => {
-    if (blackout || !isRgbSmooth || !active) return;
-
-    let rafId = 0;
-    let lastTime = performance.now();
-
-    const tick = (now: number) => {
-      const dt = Math.min(80, now - lastTime);
-      lastTime = now;
-      const beatMs = getBeatIntervalMs(bpmRef.current, rhythmRef.current);
-      const strobeSpeedMult = 1 + (strobeBoostRef.current / 100) * 7;
-      const cycleMs = Math.max(200, beatMs * 6);
-      const degStep = (dt / cycleMs) * strobeSpeedMult * 360;
-      const nextHue = (smoothHueRef.current + degStep) % 360;
-      smoothHueRef.current = nextHue;
-      setSmoothHue(nextHue);
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [blackout, isRgbSmooth, active]);
-
-  // Fast high-energy RGB Hyper color-hopping loop
-  useEffect(() => {
-    if (blackout || !isRgbHyper || strobeBoost > 0 || !active) return;
-
-    const stepMs = Math.max(
-      70,
-      Math.round(getBeatIntervalMs(bpm, rhythm) * 0.25)
-    );
-    const timer = window.setInterval(() => {
-      setHyperPhase((p) => p + 1);
-    }, stepMs);
-    return () => window.clearInterval(timer);
-  }, [blackout, isRgbHyper, strobeBoost, active, bpm, rhythm, syncEpoch]);
-
-  // Trigger visual flash on external beat event or Host Mic beat
+  // Trigger one-shot visual flash on external live mic beat event
   useEffect(() => {
     if (
       manualBeatTick === 0 ||
@@ -478,72 +493,6 @@ export function LightOutputPreview({
     isGradientMode,
     isRgbHypnotize,
     isRgbSmooth,
-  ]);
-
-  // Continuous BPM timer for Flash & Flashy RGB modes (resets cleanly on syncEpoch)
-  useEffect(() => {
-    if (
-      blackout ||
-      strobeBoost > 0 ||
-      isGradientMode ||
-      isRgbHypnotize ||
-      isRgbSmooth ||
-      reactiveOnly ||
-      !active
-    ) {
-      if (
-        !reactiveOnly &&
-        strobeBoost === 0 &&
-        !isGradientMode &&
-        !isRgbHypnotize &&
-        !isRgbSmooth
-      ) {
-        setIsFlashing(false);
-      }
-      return;
-    }
-
-    const intervalMs = Math.max(
-      90,
-      isRgbHyper ? getBeatIntervalMs(bpm, rhythm) * 0.25 : getBeatIntervalMs(bpm, rhythm)
-    );
-    let offTimer: number | null = null;
-    const triggerFlash = () => {
-      setPulsePhase((p) => p + 1);
-      if (!flashEnabled) {
-        setIsFlashing(true);
-        return;
-      }
-      setIsFlashing(true);
-      const offDelay = isRgbHyper
-        ? Math.max(38, Math.min(intervalMs * 0.65, flashDurationMs))
-        : templatePattern === 'glow' || templatePattern === 'wave'
-        ? intervalMs * 0.68
-        : Math.min(intervalMs * 0.62, Math.max(55, flashDurationMs));
-      offTimer = window.setTimeout(() => setIsFlashing(false), offDelay);
-    };
-
-    triggerFlash();
-    const timer = window.setInterval(triggerFlash, intervalMs);
-    return () => {
-      window.clearInterval(timer);
-      if (offTimer !== null) window.clearTimeout(offTimer);
-    };
-  }, [
-    reactiveOnly,
-    active,
-    blackout,
-    bpm,
-    rhythm,
-    flashDurationMs,
-    flashEnabled,
-    templatePattern,
-    strobeBoost,
-    isGradientMode,
-    isRgbHypnotize,
-    isRgbSmooth,
-    isRgbHyper,
-    syncEpoch,
   ]);
 
   const baseColor = isRgbSmooth
@@ -823,7 +772,9 @@ export function LightOutputPreview({
         )
       : null;
 
-  const heightClass = dockedBar
+  const heightClass = fillContainer
+    ? 'h-full w-full'
+    : dockedBar
     ? 'h-20'
     : tall
     ? 'h-56 sm:h-64 xl:h-72'
@@ -834,7 +785,9 @@ export function LightOutputPreview({
   return (
     <>
       <div
-        className={`relative overflow-hidden rounded-2xl border border-white/12 bg-black ${heightClass}`}
+        className={`relative overflow-hidden bg-black ${
+          fillContainer ? '' : 'rounded-2xl border border-white/12'
+        } ${heightClass}`}
       >
         <div
           className="absolute inset-0"

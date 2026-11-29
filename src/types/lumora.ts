@@ -49,12 +49,22 @@ export interface CrowdGroup {
   active: boolean;
 }
 
+export type ConnectionTier = 'online_relay' | 'local_p2p' | 'offline_airgap';
+
+export type ScenePresetId =
+  | 'solid_drop'
+  | 'bpm_pulse'
+  | 'strobe_burst'
+  | 'crowd_wave'
+  | 'countdown';
+
 export interface ParticipantInfo {
   id: string;
   deviceName: string;
   groupId: GroupId;
   status: ParticipantConnectionStatus;
   screenBrightness?: number | null;
+  rttMs?: number | null;
   joinedAt: number;
   lastSeenAt: number;
 }
@@ -120,6 +130,11 @@ export interface LightingSyncState {
   torchEnabled?: boolean;
   strobeBoost?: number;
   syncEpoch?: number;
+  anchorTime?: number;
+  targetTime?: number;
+  leadTimeMs?: number;
+  waveSpanMs?: number;
+  cueType?: ScenePresetId;
   gradientStyle?: GradientStyle;
   gradientDirection?: GradientDirection;
   gradientBehavior?: GradientBehavior;
@@ -224,6 +239,7 @@ export type ClientWsMessage =
       sessionId: string;
       masterToken: string;
       detectedBpm?: number | null;
+      targetTime?: number;
     }
   | {
       type: 'audience:join';
@@ -238,7 +254,14 @@ export type ClientWsMessage =
       participantId: string;
       participantToken: string;
     }
-  | { type: 'ping'; ts: number };
+  | {
+      type: 'client:latency';
+      sessionId: string;
+      participantId: string;
+      participantToken?: string;
+      rttMs: number;
+    }
+  | { type: 'ping'; ts: number; t0?: number; clientId?: string };
 
 export type ServerWsMessage =
   | {
@@ -271,6 +294,7 @@ export type ServerWsMessage =
       type: 'session:beat';
       sessionId: string;
       ts: number;
+      targetTime?: number;
       detectedBpm?: number | null;
     }
   | {
@@ -298,4 +322,11 @@ export type ServerWsMessage =
       code: string;
       message: string;
     }
-  | { type: 'pong'; ts: number };
+  | {
+      type: 'pong';
+      ts: number;
+      t0?: number;
+      t1?: number;
+      t2?: number;
+      clientId?: string;
+    };

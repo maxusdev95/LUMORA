@@ -169,14 +169,12 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#10121B] border border-white/15 px-3.5 pt-2.5 pb-4 sm:p-4 space-y-2.5 max-h-[88dvh] overflow-y-auto pb-safe">
-        <div className="w-9 h-1 rounded-full bg-white/20 mx-auto sm:hidden" />
-
+      <div className="w-full sm:max-w-md rounded-2xl bg-[#10121B] border border-white/15 p-3.5 sm:p-4 space-y-2.5 max-h-full overflow-y-auto shadow-2xl shadow-black/70">
         <div className="flex items-center justify-between gap-3">
           <h2
             id="settings-title"

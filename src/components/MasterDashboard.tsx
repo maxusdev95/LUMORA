@@ -16,11 +16,13 @@ import {
   Plus,
   QrCode,
   RotateCcw,
+  ScanLine,
   Settings,
   Sparkles,
   Sun,
   UserX,
   Users,
+  Volume2,
   Wifi,
   WifiOff,
   X,
@@ -37,14 +39,18 @@ import {
   LIGHTING_TEMPLATES,
   RHYTHM_DIVISIONS,
 } from '../data/presets';
+import { CountdownStep, startHostAcousticCountdown } from '../engine/audioSync';
+import { HotspotP2PHostManager } from '../engine/p2pTransport';
+import { syncEngine } from '../engine/syncEngine';
 import {
   isInsideIframe,
   torchController,
   TorchStatus,
 } from '../hardware/torchController';
-import { buildJoinUrl } from '../services/sessionApi';
+import { buildJoinUrl, encodeAirGapPresetToken } from '../services/sessionApi';
 import {
   ColorBehavior,
+  ConnectionTier,
   GradientBehavior,
   GradientDirection,
   GradientStyle,
@@ -56,10 +62,12 @@ import {
   PlaybackStatus,
   RhythmDivision,
   RgbMode,
+  ScenePresetId,
   SocketConnectionState,
 } from '../types/lumora';
 import { HueColorWheel } from './HueColorWheel';
 import { LightOutputPreview } from './LightOutputPreview';
+import { QrCameraScanner } from './QrCameraScanner';
 import { QrCodeMatrix } from './QrCodeMatrix';
 import { VerticalFader } from './VerticalFader';
 
@@ -90,6 +98,8 @@ function saveCustomTemplates(templates: LightPresetTemplate[]): void {
 interface MasterDashboardProps {
   sessionId: string;
   publicAppUrl?: string | null;
+  connectionTier: ConnectionTier;
+  p2pHostManager?: HotspotP2PHostManager | null;
   lighting: LightingSyncState;
   participants: ParticipantInfo[];
   connectionState: SocketConnectionState;
@@ -107,6 +117,8 @@ interface MasterDashboardProps {
 export function MasterDashboard({
   sessionId,
   publicAppUrl,
+  connectionTier,
+  p2pHostManager,
   lighting,
   participants,
   connectionState,
@@ -126,6 +138,20 @@ export function MasterDashboard({
   const [qrExpanded, setQrExpanded] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [mobileSection, setMobileSection] = useState<'deck' | 'crew'>('deck');
+
+  // Hotspot P2P QR pairing state
+  const [p2pOfferToken, setP2pOfferToken] = useState('');
+  const [p2pAnswerInput, setP2pAnswerInput] = useState('');
+  const [p2pPairingBusy, setP2pPairingBusy] = useState(false);
+  const [p2pPairingStatus, setP2pPairingStatus] = useState('');
+  const [p2pScannerOpen, setP2pScannerOpen] = useState(false);
+
+  // Offline Air-Gap & Countdown Sync state
+  const [countdownStep, setCountdownStep] = useState<CountdownStep | null>(null);
+  const cancelCountdownRef = useRef<(() => void) | null>(null);
+  const preHoldStatusRef = useRef<PlaybackStatus>('playing');
+  const [holdStrobeActive, setHoldStrobeActive] = useState(false);
+  const [holdBlackoutActive, setHoldBlackoutActive] = useState(false);
 
   // Local immediate drag states for 60fps fader, wheel, and flash-width release calculation
   const [localStrobeBoost, setLocalStrobeBoost] = useState(0);
@@ -240,7 +266,33 @@ export function MasterDashboard({
   }, []);
 
   useEffect(() => {
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    const nav = navigator as unknown as {
+      wakeLock?: {
+        request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+      };
+    };
+    const lock = async () => {
+      try {
+        if (nav.wakeLock) {
+          wakeLock = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        // Ignore unsupported wakeLock contexts
+      }
+    };
+    void lock();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void lock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+
     return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (wakeLock) {
+        void wakeLock.release().catch(() => {});
+      }
+      cancelCountdownRef.current?.();
       microphoneAnalyzer.stop();
       void torchController.disable();
       clearEchoTimers();
@@ -426,12 +478,149 @@ export function MasterDashboard({
     onUpdateLighting({ mutedGroups: nextMuted });
   };
 
+  const triggerHaptic = (ms = 18) => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  };
+
   const handleResyncBeat = () => {
-    const now = Date.now();
+    const now = syncEngine.getSyncedNow();
     beatCounterRef.current = 0;
     flashBeatDot();
     setHostBeatTick((t) => t + 1);
-    onUpdateLighting({ syncEpoch: now });
+    triggerHaptic(15);
+    onUpdateLighting({
+      syncEpoch: now,
+      anchorTime: now,
+    });
+  };
+
+  const handleStartCountdownSync = () => {
+    cancelCountdownRef.current?.();
+    setCountdownStep(3);
+    triggerHaptic(20);
+    cancelCountdownRef.current = startHostAcousticCountdown({
+      onStep: (step, lockEpochMs) => {
+        setCountdownStep(step);
+        if (step === 0) {
+          const anchor = lockEpochMs ?? syncEngine.getLocalNow();
+          syncEngine.lockAirGapAnchor(anchor);
+          triggerHaptic(40);
+          flashBeatDot();
+          setHostBeatTick((t) => t + 1);
+          onUpdateLighting({
+            status: 'playing',
+            cueType: 'countdown',
+            syncEpoch: anchor,
+            anchorTime: anchor,
+          });
+          window.setTimeout(() => setCountdownStep(null), 650);
+        } else {
+          triggerHaptic(16);
+        }
+      },
+    });
+  };
+
+  const handleApplyScenePreset = (presetId: ScenePresetId) => {
+    const now = syncEngine.getSyncedNow();
+    triggerHaptic(16);
+    if (presetId === 'countdown') {
+      handleStartCountdownSync();
+      return;
+    }
+    if (presetId === 'solid_drop') {
+      onUpdateLighting({
+        status: 'playing',
+        lightCategory: 'color',
+        templateId: 'color-wash',
+        flashEnabled: false,
+        strobeBoost: 0,
+        cueType: 'solid_drop',
+        anchorTime: now,
+        syncEpoch: now,
+      });
+      return;
+    }
+    if (presetId === 'bpm_pulse') {
+      onUpdateLighting({
+        status: 'playing',
+        lightCategory: 'color',
+        templateId: 'strobe-pulse',
+        flashEnabled: true,
+        strobeBoost: 0,
+        cueType: 'bpm_pulse',
+        anchorTime: now,
+        syncEpoch: now,
+      });
+      return;
+    }
+    if (presetId === 'strobe_burst') {
+      onUpdateLighting({
+        status: 'playing',
+        lightCategory: 'color',
+        templateId: 'strobe-pulse',
+        flashEnabled: true,
+        strobeBoost: 75,
+        cueType: 'strobe_burst',
+        anchorTime: now,
+        syncEpoch: now,
+      });
+      return;
+    }
+    if (presetId === 'crowd_wave') {
+      onUpdateLighting({
+        status: 'playing',
+        lightCategory: 'color',
+        templateId: 'wave-sweep',
+        flashEnabled: true,
+        strobeBoost: 0,
+        waveSpanMs: lighting.waveSpanMs && lighting.waveSpanMs > 0 ? lighting.waveSpanMs : 480,
+        cueType: 'crowd_wave',
+        anchorTime: now,
+        syncEpoch: now,
+      });
+    }
+  };
+
+  const handleGenerateP2POffer = async () => {
+    if (!p2pHostManager) return;
+    setP2pPairingBusy(true);
+    setP2pPairingStatus('Gathering local hotspot ICE...');
+    try {
+      const token = await p2pHostManager.createGuestOfferToken();
+      setP2pOfferToken(token);
+      setP2pPairingStatus('Guest scans this Offer QR, then you scan their Answer QR.');
+    } catch (err) {
+      setP2pPairingStatus(
+        err instanceof Error ? err.message : 'Failed to create Hotspot Offer.'
+      );
+    } finally {
+      setP2pPairingBusy(false);
+    }
+  };
+
+  const handleAcceptP2PAnswer = async (rawToken: string) => {
+    if (!p2pHostManager) return;
+    const trimmed = rawToken.trim();
+    if (!trimmed) return;
+    setP2pPairingBusy(true);
+    setP2pPairingStatus('Linking guest over Wi-Fi Hotspot...');
+    try {
+      await p2pHostManager.acceptGuestAnswerToken(trimmed);
+      setP2pAnswerInput('');
+      setP2pScannerOpen(false);
+      setP2pOfferToken('');
+      setP2pPairingStatus('Guest paired over Local Hotspot P2P!');
+      triggerHaptic(30);
+    } catch (err) {
+      setP2pPairingStatus(
+        err instanceof Error ? err.message : 'Invalid Guest Answer QR.'
+      );
+    } finally {
+      setP2pPairingBusy(false);
+    }
   };
 
   const isBlackout = lighting.status === 'blackout';
@@ -564,53 +753,137 @@ export function MasterDashboard({
     ...customTemplates,
   ];
 
-  const activeStrobeBoost = localStrobeBoost;
+  const activeStrobeBoost =
+    localStrobeBoost > 0 ? localStrobeBoost : lighting.strobeBoost ?? 0;
   const strobeHzLabel =
     activeStrobeBoost > 0
       ? `${(3.5 + (activeStrobeBoost / 100) * 16.5).toFixed(0)} Hz`
       : `${lighting.bpm} BPM`;
 
+  // Average room half-RTT (±ms) telemetry across connected Guests
+  const rttSamples = connectedParticipants
+    .map((p) => p.rttMs)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const avgRoomAccuracyMs =
+    rttSamples.length > 0
+      ? Math.max(
+          1,
+          Math.round(
+            rttSamples.reduce((sum, v) => sum + v, 0) / rttSamples.length / 2
+          )
+        )
+      : null;
+
+  const tierBadge =
+    connectionTier === 'local_p2p'
+      ? {
+          label: 'LOCAL HOTSPOT P2P',
+          cls: 'bg-amber-500/15 border-amber-400/35 text-amber-200',
+        }
+      : connectionTier === 'offline_airgap'
+      ? {
+          label: 'OFFLINE AIR-GAP',
+          cls: 'bg-fuchsia-500/15 border-fuchsia-400/35 text-fuchsia-200',
+        }
+      : {
+          label: 'ONLINE RELAY',
+          cls: 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200',
+        };
+
+  const airGapPresetToken = encodeAirGapPresetToken({
+    v: 1,
+    showName: lighting.showName,
+    templateId: lighting.templateId,
+    colorId: lighting.colorId,
+    customHex: lighting.customHex,
+    bpm: lighting.bpm,
+    rhythm: lighting.rhythm,
+    intensity: lighting.intensity,
+  });
+
+  const activeQrValue =
+    connectionTier === 'local_p2p' && p2pOfferToken
+      ? p2pOfferToken
+      : connectionTier === 'offline_airgap'
+      ? airGapPresetToken
+      : joinUrl;
+
+  const activeAnchorTime =
+    lighting.anchorTime ?? lighting.syncEpoch ?? lighting.updatedAt;
+  const activeWaveSpanMs = lighting.waveSpanMs ?? 450;
+  const activeLeadTimeMs = lighting.leadTimeMs ?? 150;
+
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pt-safe pb-safe">
+    <div className="min-h-[100dvh] flex flex-col bg-[#06060B] text-slate-100 pb-safe">
       {/* Compact Console Header */}
-      <header className="sticky top-0 z-40 h-12 border-b border-white/10 bg-[#080912]/95 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto h-full px-3 sm:px-4 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+      <header className="sticky top-0 z-40 pt-safe border-b border-white/10 bg-[#080912]/95 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto h-12 px-2.5 sm:px-4 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setConfirmClose(true)}
-              className="min-h-[36px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold whitespace-nowrap shrink-0"
+              className="min-h-[34px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold whitespace-nowrap shrink-0"
             >
               End
             </button>
-            <h1 className="font-display text-sm sm:text-base font-bold text-white truncate">
-              {lighting.showName}
-            </h1>
+            <div className="min-w-0 flex items-center gap-1.5">
+              <h1 className="font-display text-xs sm:text-sm font-bold text-white truncate max-w-[92px] sm:max-w-none">
+                {lighting.showName}
+              </h1>
+              <span
+                className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold tracking-wider uppercase shrink-0 ${tierBadge.cls}`}
+              >
+                {tierBadge.label}
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className={`md:hidden inline-flex items-center px-1.5 py-1 rounded-md border text-[9px] font-mono font-bold uppercase ${tierBadge.cls}`}
+              title={tierBadge.label}
+            >
+              {connectionTier === 'local_p2p'
+                ? 'P2P'
+                : connectionTier === 'offline_airgap'
+                ? 'AIR'
+                : 'LIVE'}
+            </span>
+
+            <span
+              className="inline-flex items-center px-1.5 py-1 rounded-md bg-white/5 border border-white/10 text-[10px] font-mono font-bold text-emerald-300 tabular-nums"
+              title="Average synced guest accuracy"
+            >
+              {connectionTier === 'offline_airgap'
+                ? '0-DATA'
+                : avgRoomAccuracyMs !== null
+                ? `±${avgRoomAccuracyMs}ms`
+                : '±0ms'}
+            </span>
+
             <button
               type="button"
               onClick={() => setQrOpen((prev) => !prev)}
               aria-expanded={qrOpen}
               aria-label={qrOpen ? 'Close QR Section' : 'Open QR Section'}
-              className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors ${
+              className={`min-h-[34px] px-2 rounded-lg border text-xs font-bold inline-flex items-center gap-1 shrink-0 transition-colors ${
                 qrOpen
                   ? 'bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-200'
                   : 'bg-[#111423] hover:bg-[#191E33] border-white/12 text-slate-200'
               }`}
             >
-              <QrCode className="w-4 h-4 text-fuchsia-400" />
+              <QrCode className="w-3.5 h-3.5 text-fuchsia-400" />
               <span className="font-mono tabular-nums">{connectedCount}</span>
               {qrOpen ? (
-                <ChevronUp className="w-3.5 h-3.5 text-fuchsia-300" />
+                <ChevronUp className="w-3 h-3 text-fuchsia-300" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                <ChevronDown className="w-3 h-3 text-slate-400" />
               )}
             </button>
 
             <span
-              className={`inline-flex items-center gap-1 text-xs font-mono px-2 py-1.5 ${
+              className={`inline-flex items-center gap-1 text-xs font-mono px-1 ${
+                connectionTier === 'offline_airgap' ||
                 connectionState === 'connected'
                   ? 'text-emerald-400'
                   : connectionState === 'error' ||
@@ -620,23 +893,22 @@ export function MasterDashboard({
               }`}
               title={connectionState === 'connected' ? 'Live' : 'Offline'}
             >
-              {connectionState === 'connected' ? (
-                <Wifi className="w-4 h-4" />
+              {connectionTier === 'offline_airgap' ? (
+                <Volume2 className="w-3.5 h-3.5 text-fuchsia-300" />
+              ) : connectionState === 'connected' ? (
+                <Wifi className="w-3.5 h-3.5" />
               ) : (
-                <WifiOff className="w-4 h-4" />
+                <WifiOff className="w-3.5 h-3.5" />
               )}
-              <span className="hidden sm:inline">
-                {connectionState === 'connected' ? 'Live' : 'Offline'}
-              </span>
             </span>
 
             <button
               type="button"
               onClick={onPreviewAudience}
               aria-label="Guest Preview"
-              className="min-h-[36px] px-2.5 rounded-lg border border-white/12 bg-[#111423] hover:bg-[#191E33] text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+              className="min-h-[34px] px-2 rounded-lg border border-white/12 bg-[#111423] hover:bg-[#191E33] text-slate-200 text-xs font-semibold inline-flex items-center gap-1 shrink-0"
             >
-              <Eye className="w-4 h-4 text-cyan-400" />
+              <Eye className="w-3.5 h-3.5 text-cyan-400" />
               <span className="hidden sm:inline">Guest</span>
             </button>
 
@@ -644,35 +916,39 @@ export function MasterDashboard({
               type="button"
               onClick={onOpenSettings}
               aria-label="Settings"
-              className="min-h-[36px] min-w-[36px] rounded-lg border border-white/12 bg-[#111423] hover:bg-[#191E33] text-slate-300 inline-flex items-center justify-center shrink-0"
+              className="min-h-[34px] min-w-[34px] rounded-lg border border-white/12 bg-[#111423] hover:bg-[#191E33] text-slate-300 inline-flex items-center justify-center shrink-0"
             >
-              <Settings className="w-4 h-4 text-cyan-400" />
+              <Settings className="w-3.5 h-3.5 text-cyan-400" />
             </button>
           </div>
         </div>
       </header>
 
-      {(connectionState === 'reconnecting' ||
-        connectionState === 'disconnected' ||
-        connectionState === 'error') && (
-        <div className="bg-rose-950/70 border-b border-rose-500/30 px-3 py-1.5">
-          <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 text-xs">
-            <span className="text-rose-200 truncate">
-              {connectionError || 'Reconnecting...'}
-            </span>
-            <button
-              type="button"
-              onClick={onReconnect}
-              className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold shrink-0"
-            >
-              Retry
-            </button>
+      {connectionTier === 'online_relay' &&
+        (connectionState === 'reconnecting' ||
+          connectionState === 'disconnected' ||
+          connectionState === 'error') && (
+          <div className="bg-rose-950/70 border-b border-rose-500/30 px-3 py-1.5">
+            <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 text-xs">
+              <span className="text-rose-200 truncate">
+                {connectionError || 'Reconnecting...'}
+              </span>
+              <button
+                type="button"
+                onClick={onReconnect}
+                className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold shrink-0"
+              >
+                Retry
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* Compact Mobile Docked Preview (Always docked under header on mobile) */}
-      <div className="lg:hidden sticky top-12 z-30 bg-[#06060B]/95 backdrop-blur-md border-b border-white/10 px-3 py-1.5">
+      <div
+        className="lg:hidden sticky z-30 bg-[#06060B]/95 backdrop-blur-md border-b border-white/10 px-3 py-1.5"
+        style={{ top: 'calc(3rem + env(safe-area-inset-top, 0px))' }}
+      >
         <LightOutputPreview
           active={isPlaying}
           reactiveOnly={lighting.micSyncActive}
@@ -691,6 +967,9 @@ export function MasterDashboard({
           intensity={activeIntensity}
           strobeBoost={activeStrobeBoost}
           syncEpoch={lighting.syncEpoch}
+          anchorTime={activeAnchorTime}
+          zoneCoord={0}
+          waveSpanMs={activeWaveSpanMs}
           gradientStyle={activeGradientStyle}
           gradientDirection={activeGradientDirection}
           gradientBehavior={activeGradientBehavior}
@@ -706,7 +985,7 @@ export function MasterDashboard({
       <main className="relative z-0 flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-3">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Desktop Docked Preview Column */}
-          <aside className="hidden lg:block lg:col-span-5 lg:sticky lg:top-16 space-y-3">
+          <aside className="hidden lg:block lg:col-span-5 lg:sticky lg:top-[calc(4rem+env(safe-area-inset-top,0px))] space-y-3">
             <section className="rounded-2xl bg-[#0C0E16] border border-white/10 p-3">
               <LightOutputPreview
                 active={isPlaying}
@@ -726,6 +1005,9 @@ export function MasterDashboard({
                 intensity={activeIntensity}
                 strobeBoost={activeStrobeBoost}
                 syncEpoch={lighting.syncEpoch}
+                anchorTime={activeAnchorTime}
+                zoneCoord={0}
+                waveSpanMs={activeWaveSpanMs}
                 gradientStyle={activeGradientStyle}
                 gradientDirection={activeGradientDirection}
                 gradientBehavior={activeGradientBehavior}
@@ -767,37 +1049,45 @@ export function MasterDashboard({
               </button>
             </div>
 
-            {/* Toggleable QR Join Section */}
+            {/* Toggleable QR Join / Pairing Section */}
             {qrOpen && (
-              <section className="rounded-3xl bg-[#0D0F19] border border-fuchsia-500/30 p-4 space-y-3">
+              <section className="rounded-2xl bg-[#0D0F19] border border-fuchsia-500/30 p-3.5 sm:p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-display text-sm font-bold text-white inline-flex items-center gap-2">
                     <QrCode className="w-4 h-4 text-fuchsia-400" />
-                    <span>QR Join</span>
+                    <span>
+                      {connectionTier === 'local_p2p'
+                        ? 'Hotspot P2P Pairing'
+                        : connectionTier === 'offline_airgap'
+                        ? 'Offline Air-Gap Sync'
+                        : 'Room QR & Code'}
+                    </span>
                   </h2>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleCopyJoinLink}
-                      className="min-h-[38px] px-3 rounded-xl bg-[#141726] hover:bg-[#1C2136] border border-white/15 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      {copiedLink ? (
-                        <>
-                          <Check className="w-4 h-4 text-emerald-400" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Link2 className="w-4 h-4 text-cyan-400" />
-                          <span>Link</span>
-                        </>
-                      )}
-                    </button>
+                    {connectionTier === 'online_relay' && (
+                      <button
+                        type="button"
+                        onClick={handleCopyJoinLink}
+                        className="min-h-[36px] px-2.5 rounded-xl bg-[#141726] hover:bg-[#1C2136] border border-white/15 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        {copiedLink ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>Link</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setQrExpanded(true)}
                       aria-label="Expand QR"
-                      className="min-h-[38px] min-w-[38px] rounded-xl bg-[#141726] hover:bg-[#1C2136] border border-white/15 text-slate-200 flex items-center justify-center"
+                      className="min-h-[36px] min-w-[36px] rounded-xl bg-[#141726] hover:bg-[#1C2136] border border-white/15 text-slate-200 flex items-center justify-center"
                     >
                       <Maximize2 className="w-4 h-4 text-fuchsia-300" />
                     </button>
@@ -805,53 +1095,291 @@ export function MasterDashboard({
                       type="button"
                       onClick={() => setQrOpen(false)}
                       aria-label="Close QR"
-                      className="min-h-[38px] min-w-[38px] rounded-xl bg-[#141726] hover:bg-[#1C2136] border border-white/15 text-slate-400 hover:text-white flex items-center justify-center"
+                      className="min-h-[36px] min-w-[36px] rounded-xl bg-[#141726] hover:bg-[#1C2136] border border-white/15 text-slate-400 hover:text-white flex items-center justify-center"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4">
-                  <QrCodeMatrix
-                    value={joinUrl}
-                    size={112}
-                    label={`Join QR for ${sessionId}`}
-                  />
+                {connectionTier === 'local_p2p' ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleGenerateP2POffer()}
+                        disabled={p2pPairingBusy}
+                        className="min-h-[42px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                      >
+                        {p2pPairingBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <QrCode className="w-3.5 h-3.5" />
+                        )}
+                        <span>1. Guest Offer QR</span>
+                      </button>
 
-                  <div className="min-w-0 flex-1 space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={handleCopyCode}
-                      className="min-h-[40px] px-2.5 -ml-2 rounded-xl hover:bg-white/5 inline-flex items-center gap-2 font-mono text-sm sm:text-base font-extrabold tracking-wider text-cyan-300 max-w-full"
-                    >
-                      <span className="truncate">{sessionId}</span>
-                      {copiedCode ? (
-                        <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                      ) : (
-                        <Copy className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setP2pScannerOpen((p) => !p)}
+                        className="min-h-[42px] px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <ScanLine className="w-3.5 h-3.5" />
+                        <span>2. Scan Answer QR</span>
+                      </button>
+                    </div>
 
-                    <div className="pt-2 border-t border-white/10 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-400">
-                        Guests
-                      </span>
-                      <span className="font-mono tabular-nums text-lg font-extrabold text-white inline-flex items-center gap-2">
-                        <Users className="w-4 h-4 text-fuchsia-400" />
-                        {connectedCount}
-                      </span>
+                    {p2pOfferToken && (
+                      <div className="flex items-center gap-3 pt-1">
+                        <QrCodeMatrix
+                          value={p2pOfferToken}
+                          size={128}
+                          label="Host P2P Offer QR"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <p className="text-[11px] font-semibold text-amber-200">
+                            Guest opens Join &rarr; Hotspot P2P and scans this Offer QR.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(p2pOfferToken).catch(() => {});
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#141726] border border-white/15 text-[11px] font-mono text-cyan-300"
+                          >
+                            Copy Offer Token
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {p2pScannerOpen && (
+                      <QrCameraScanner
+                        onScan={(raw) => void handleAcceptP2PAnswer(raw)}
+                        onClose={() => setP2pScannerOpen(false)}
+                      />
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={p2pAnswerInput}
+                        onChange={(e) => setP2pAnswerInput(e.target.value)}
+                        placeholder="Or paste Guest LMRP2P Answer..."
+                        className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#07080F] border border-white/15 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleAcceptP2PAnswer(p2pAnswerInput)}
+                        disabled={p2pPairingBusy || !p2pAnswerInput.trim()}
+                        className="h-10 px-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 text-slate-950 text-xs font-bold shrink-0"
+                      >
+                        Pair
+                      </button>
+                    </div>
+
+                    {p2pPairingStatus && (
+                      <p className="text-[11px] font-medium text-cyan-200">
+                        {p2pPairingStatus}
+                      </p>
+                    )}
+                  </div>
+                ) : connectionTier === 'offline_airgap' ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3.5">
+                      <QrCodeMatrix
+                        value={airGapPresetToken}
+                        size={112}
+                        label="Offline Air-Gap Preset QR"
+                      />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <p className="text-xs text-slate-300 leading-snug">
+                          Guests scan this offline QR to match{' '}
+                          <span className="font-mono text-cyan-300 font-bold">
+                            {lighting.bpm} BPM
+                          </span>{' '}
+                          with zero data, then lock via acoustic chirp:
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleStartCountdownSync}
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-gradient-to-r from-fuchsia-400 to-amber-300 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Volume2 className="w-4 h-4" />
+                          <span>3-2-1 Acoustic &amp; Flash Sync</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="flex items-center gap-4">
+                    <QrCodeMatrix
+                      value={joinUrl}
+                      size={112}
+                      label={`Join QR for ${sessionId}`}
+                    />
 
-                {isDevPreviewUrl && (
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={handleCopyCode}
+                        className="min-h-[40px] px-2.5 -ml-2 rounded-xl hover:bg-white/5 inline-flex items-center gap-2 font-mono text-sm sm:text-base font-extrabold tracking-wider text-cyan-300 max-w-full"
+                      >
+                        <span className="truncate">{sessionId}</span>
+                        {copiedCode ? (
+                          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                        ) : (
+                          <Copy className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                      </button>
+
+                      <div className="pt-2 border-t border-white/10 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-400">
+                          Guests
+                        </span>
+                        <span className="font-mono tabular-nums text-lg font-extrabold text-white inline-flex items-center gap-2">
+                          <Users className="w-4 h-4 text-fuchsia-400" />
+                          {connectedCount}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {connectionTier === 'online_relay' && isDevPreviewUrl && (
                   <p className="text-[11px] text-amber-300/90 leading-snug pt-1.5 border-t border-white/10">
                     Preview URL (`ais-dev`). Deploy publicly for guest phone QR scans.
                   </p>
                 )}
               </section>
             )}
+
+            {/* Quick Scene Presets + Hold-to-Trigger Strobe/Blackout Strip */}
+            <div className={mobileSection === 'deck' ? 'space-y-2.5' : 'hidden lg:block space-y-2.5'}>
+              <section className="rounded-2xl bg-[#0C0E16] border border-white/10 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Scene Cues · {activeLeadTimeMs}ms Buffer
+                  </span>
+                  {countdownStep !== null && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 font-mono text-xs font-extrabold animate-pulse">
+                      SYNC {countdownStep === 0 ? 'LOCK!' : countdownStep}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-5 gap-1.5">
+                  {(
+                    [
+                      { id: 'solid_drop', label: 'Solid' },
+                      { id: 'bpm_pulse', label: 'Pulse' },
+                      { id: 'strobe_burst', label: 'Strobe' },
+                      { id: 'crowd_wave', label: 'Wave' },
+                      { id: 'countdown', label: '3-2-1' },
+                    ] as { id: ScenePresetId; label: string }[]
+                  ).map((cue) => {
+                    const active = lighting.cueType === cue.id;
+                    return (
+                      <button
+                        key={cue.id}
+                        type="button"
+                        onClick={() => handleApplyScenePreset(cue.id)}
+                        className={`min-h-[38px] px-1 rounded-xl text-[11px] font-bold border transition-all ${
+                          cue.id === 'countdown'
+                            ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-amber-200'
+                            : active
+                            ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-[0_0_12px_-3px_rgba(34,211,238,0.6)]'
+                            : 'bg-[#141726] hover:bg-[#1B2034] border-white/10 text-slate-200'
+                        }`}
+                      >
+                        {cue.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Haptic Hold-to-Trigger Momentary Strobe & Blackout */}
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onPointerDown={() => {
+                      triggerHaptic(22);
+                      preHoldStatusRef.current = lighting.status;
+                      setHoldStrobeActive(true);
+                      setLocalStrobeBoost(88);
+                      onUpdateLighting({
+                        status: 'playing',
+                        flashEnabled: true,
+                        strobeBoost: 88,
+                      });
+                    }}
+                    onPointerUp={() => {
+                      if (!holdStrobeActive) return;
+                      setHoldStrobeActive(false);
+                      setLocalStrobeBoost(0);
+                      onUpdateLighting({
+                        status: preHoldStatusRef.current,
+                        strobeBoost: 0,
+                      });
+                    }}
+                    onPointerCancel={() => {
+                      if (!holdStrobeActive) return;
+                      setHoldStrobeActive(false);
+                      setLocalStrobeBoost(0);
+                      onUpdateLighting({
+                        status: preHoldStatusRef.current,
+                        strobeBoost: 0,
+                      });
+                    }}
+                    className={`min-h-[42px] rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 select-none transition-all ${
+                      holdStrobeActive
+                        ? 'bg-fuchsia-400 text-slate-950 border-white shadow-[0_0_20px_rgba(232,121,249,0.7)]'
+                        : 'bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border-fuchsia-400/40 text-fuchsia-200'
+                    }`}
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Hold Strobe</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onPointerDown={() => {
+                      triggerHaptic(22);
+                      preHoldStatusRef.current = lighting.status;
+                      setHoldBlackoutActive(true);
+                      onUpdateLighting({ status: 'blackout' });
+                    }}
+                    onPointerUp={() => {
+                      if (!holdBlackoutActive) return;
+                      setHoldBlackoutActive(false);
+                      onUpdateLighting({
+                        status:
+                          preHoldStatusRef.current === 'blackout'
+                            ? 'playing'
+                            : preHoldStatusRef.current,
+                      });
+                    }}
+                    onPointerCancel={() => {
+                      if (!holdBlackoutActive) return;
+                      setHoldBlackoutActive(false);
+                      onUpdateLighting({
+                        status:
+                          preHoldStatusRef.current === 'blackout'
+                            ? 'playing'
+                            : preHoldStatusRef.current,
+                      });
+                    }}
+                    className={`min-h-[42px] rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 select-none transition-all ${
+                      holdBlackoutActive || isBlackout
+                        ? 'bg-rose-500 text-white border-rose-300 shadow-[0_0_16px_rgba(244,63,94,0.5)]'
+                        : 'bg-[#141726] hover:bg-[#1C2136] border-white/15 text-slate-200'
+                    }`}
+                  >
+                    <span>{holdBlackoutActive ? 'BLACKOUT ACTIVE' : 'Hold Blackout'}</span>
+                  </button>
+                </div>
+              </section>
+            </div>
 
             {/* Light Deck (visible on mobile 'deck' tab and always on desktop) */}
             <div className={mobileSection === 'deck' ? 'space-y-3' : 'hidden lg:block space-y-3'}>
@@ -1874,7 +2402,7 @@ export function MasterDashboard({
             <div className={`${mobileSection === 'crew' ? 'grid' : 'hidden lg:grid'} grid-cols-1 md:grid-cols-12 gap-3`}>
               <section className="md:col-span-5 rounded-2xl bg-[#0C0E16] border border-white/10 p-3 space-y-2.5">
                 <h2 className="font-display text-sm font-bold text-white">
-                  Zones
+                  Zones &amp; Sync Timing
                 </h2>
                 <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#080910] overflow-hidden">
                   <button
@@ -1925,6 +2453,55 @@ export function MasterDashboard({
                     );
                   })}
                 </div>
+
+                {/* Sync Buffer Lead Time & Spatial Wave Span */}
+                <div className="rounded-2xl bg-[#080910] border border-white/10 p-3 space-y-2.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-300">
+                        Cue Lead Buffer
+                      </span>
+                      <span className="font-mono font-bold text-cyan-300">
+                        {activeLeadTimeMs} ms
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={50}
+                      max={300}
+                      step={10}
+                      value={activeLeadTimeMs}
+                      onChange={(e) =>
+                        onUpdateLighting({ leadTimeMs: Number(e.target.value) })
+                      }
+                      aria-label="Cue Lead Buffer"
+                      className="w-full console-slider"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-300">
+                        Crowd Wave Delay
+                      </span>
+                      <span className="font-mono font-bold text-fuchsia-300">
+                        {activeWaveSpanMs} ms
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1200}
+                      step={50}
+                      value={activeWaveSpanMs}
+                      onChange={(e) =>
+                        onUpdateLighting({ waveSpanMs: Number(e.target.value) })
+                      }
+                      aria-label="Crowd Wave Delay"
+                      className="w-full console-slider"
+                    />
+                  </div>
+                </div>
               </section>
 
               <section className="md:col-span-7 rounded-2xl bg-[#0C0E16] border border-white/10 p-3 space-y-2.5">
@@ -1951,7 +2528,7 @@ export function MasterDashboard({
                           key={participant.id}
                           className="px-3.5 py-2.5 flex items-center justify-between gap-3"
                         >
-                          <div className="min-w-0 flex items-center gap-2.5">
+                          <div className="min-w-0 flex items-center gap-2">
                             <span
                               className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                                 isConnected ? 'bg-emerald-400' : 'bg-amber-400'
@@ -1960,6 +2537,11 @@ export function MasterDashboard({
                             <span className="text-xs sm:text-sm font-semibold text-white truncate">
                               {participant.deviceName}
                             </span>
+                            {typeof participant.rttMs === 'number' && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 shrink-0">
+                                ±{Math.max(1, Math.round(participant.rttMs / 2))}ms
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
@@ -2009,7 +2591,7 @@ export function MasterDashboard({
           aria-modal="true"
           aria-label="Show QR Code"
         >
-          <div className="w-full max-w-xs rounded-3xl bg-[#0D0F19] border border-cyan-500/30 p-5 text-center space-y-4">
+          <div className="w-full max-w-xs rounded-2xl bg-[#0D0F19] border border-cyan-500/30 p-5 text-center space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-sm font-bold text-white truncate">
                 {lighting.showName}
@@ -2026,7 +2608,7 @@ export function MasterDashboard({
 
             <div className="flex justify-center">
               <QrCodeMatrix
-                value={joinUrl}
+                value={activeQrValue}
                 size={220}
                 label={`Join QR for ${sessionId}`}
               />
@@ -2034,16 +2616,22 @@ export function MasterDashboard({
 
             <div className="space-y-2">
               <p className="font-mono text-lg font-extrabold tracking-wider text-cyan-300">
-                {sessionId}
+                {connectionTier === 'local_p2p'
+                  ? 'Hotspot P2P QR'
+                  : connectionTier === 'offline_airgap'
+                  ? 'Offline Air-Gap QR'
+                  : sessionId}
               </p>
-              <button
-                type="button"
-                onClick={handleCopyJoinLink}
-                className="w-full min-h-[46px] px-4 rounded-xl bg-[#141726] hover:bg-[#1D2236] border border-white/15 text-xs font-bold text-slate-200 inline-flex items-center justify-center gap-2"
-              >
-                <Link2 className="w-4 h-4 text-cyan-400" />
-                <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
-              </button>
+              {connectionTier === 'online_relay' && (
+                <button
+                  type="button"
+                  onClick={handleCopyJoinLink}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#141726] hover:bg-[#1D2236] border border-white/15 text-xs font-bold text-slate-200 inline-flex items-center justify-center gap-2"
+                >
+                  <Link2 className="w-4 h-4 text-cyan-400" />
+                  <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
